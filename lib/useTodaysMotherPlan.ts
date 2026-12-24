@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as motherPlans from "./db/motherPlans";
 import type { MotherActivityCategory, MotherDailyPlan } from "./db/types";
+import { useToday } from "./useToday";
 
 /**
  * Owns the mother's own daily recovery plan: fetch and swap.
@@ -40,6 +41,7 @@ export function useTodaysMotherPlan(
   const [swapping, setSwapping] = useState<MotherActivityCategory | null>(null);
   const [swappingPhysicalRecovery, setSwappingPhysicalRecovery] = useState(false);
 
+  const today = useToday();
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -67,7 +69,7 @@ export function useTodaysMotherPlan(
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [profileId, refreshKey]);
+  }, [profileId, refreshKey, today]);
 
   useEffect(() => {
     void load();

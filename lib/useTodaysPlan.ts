@@ -3,6 +3,7 @@ import * as activityLog from "./db/activityLog";
 import * as plans from "./db/plans";
 import type { Activity, DailyPlan, Domain } from "./db/types";
 import * as cache from "./todayCache";
+import { useToday } from "./useToday";
 
 /**
  * Owns today's plan: fetch, cache, optimistic writes, background sync.
@@ -15,13 +16,6 @@ import * as cache from "./todayCache";
  * immediately and syncs afterwards. A parent who just finished something
  * with their child gets acknowledgement now, not when the request lands.
  */
-
-/** The family-local date, matched to what plan_date_for() computes. */
-function localDateKey(d: Date = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
 
 export type TodaysPlanState = {
   plan: DailyPlan | null;
@@ -47,7 +41,9 @@ export function useTodaysPlan(childId: string | null): TodaysPlanState {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  const planDate = useRef(localDateKey()).current;
+  // Follows midnight, so an app left open overnight moves on to the new day.
+  const planDate = useToday();
+  const shownDate = useRef(planDate);
   /** Guards against a slow response landing after the component unmounts. */
   const alive = useRef(true);
   useEffect(() => {
@@ -76,6 +72,15 @@ export function useTodaysPlan(childId: string | null): TodaysPlanState {
 
   const load = useCallback(async () => {
     if (!childId) return;
+
+    // Yesterday's plan must never sit under today's date, even offline.
+    if (shownDate.current !== planDate) {
+      shownDate.current = planDate;
+      setPlan(null);
+      setCompleted([]);
+      setInProgress([]);
+      setLoading(true);
+    }
 
     // 1. Cache first, so something real is on screen immediately.
     const cached = await cache.readCache(childId, planDate);

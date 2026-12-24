@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
   },
   lessonDotIndex: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 11,
+    fontSize: 12,
     color: colors.warmTaupe,
   },
   lessonDotCheck: {

@@ -19,7 +19,6 @@ export function GuidedTourDialog({
   onPrimary,
   onBack,
   onSkip,
-  autoAdvanceMs = 7500,
 }: {
   eyebrow: string;
   title: string;
@@ -32,13 +31,10 @@ export function GuidedTourDialog({
   /** Omit on the first step — there is nothing before it to swipe back to. */
   onBack?: () => void;
   onSkip: () => void;
-  autoAdvanceMs?: number;
 }) {
   const entrance = useRef(new Animated.Value(0)).current;
-  const progress = useRef(new Animated.Value(0)).current;
   const primaryRef = useRef(onPrimary);
   const backRef = useRef(onBack);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledRef = useRef(false);
   const insets = useSafeAreaInsets();
 
@@ -50,17 +46,12 @@ export function GuidedTourDialog({
   const finish = (action?: () => void) => {
     if (settledRef.current || !action) return;
     settledRef.current = true;
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
     action();
   };
 
   // Swipe left to move on early (same as tapping the primary button),
-  // swipe right to go back a step — mirrors the dots/progress bar as a
-  // second, more discoverable way to move through the tour at your own
-  // pace instead of only ever waiting for or racing the auto-advance.
+  // swipe right to go back a step. Nothing advances on its own: a parent
+  // reading one-handed with a baby should never have a card taken away.
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_evt, gesture) =>
@@ -75,41 +66,16 @@ export function GuidedTourDialog({
     })
   ).current;
 
-  // The last step's primary button commits an action (it leaves the tour and
-  // can open a whole flow), so it waits for a real tap. Only the intermediate
-  // steps play themselves.
-  const autoAdvances = step < total - 1;
-
   useEffect(() => {
     settledRef.current = false;
     entrance.setValue(0);
-    progress.setValue(0);
-    Animated.parallel([
-      Animated.timing(entrance, {
-        toValue: 1,
-        duration: 360,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(progress, {
-        toValue: autoAdvances ? 1 : 0,
-        duration: autoAdvances ? autoAdvanceMs : 0,
-        easing: Easing.linear,
-        useNativeDriver: false,
-      }),
-    ]).start();
-    if (!autoAdvances) return;
-    timerRef.current = setTimeout(() => {
-      finish(primaryRef.current);
-    }, autoAdvanceMs);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = null;
-    };
-    // `finish` intentionally stays outside the dependency list: this effect
-    // should restart only when the displayed tour step changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoAdvanceMs, autoAdvances, entrance, progress, step]);
+    Animated.timing(entrance, {
+      toValue: 1,
+      duration: 360,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [entrance, step]);
 
   return (
     <Modal
@@ -146,13 +112,13 @@ export function GuidedTourDialog({
           <View style={styles.topRow}>
             <View style={styles.topRowLeft}>
               {onBack && (
-                <Pressable onPress={() => finish(onBack)} hitSlop={10}>
+                <Pressable onPress={() => finish(onBack)} hitSlop={10} accessibilityRole="button">
                   <Text style={styles.back}>‹ Back</Text>
                 </Pressable>
               )}
               <Text style={styles.eyebrow}>{eyebrow}</Text>
             </View>
-            <Pressable onPress={() => finish(onSkip)} hitSlop={10}>
+            <Pressable onPress={() => finish(onSkip)} hitSlop={10} accessibilityRole="button">
               <Text style={styles.skip}>Skip</Text>
             </Pressable>
           </View>
@@ -164,21 +130,6 @@ export function GuidedTourDialog({
               <View key={index} style={[styles.dot, index === step && styles.dotActive]} />
             ))}
           </View>
-          {autoAdvances && (
-            <View style={styles.progressTrack}>
-              <Animated.View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: progress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ["0%", "100%"],
-                    }),
-                  },
-                ]}
-              />
-            </View>
-          )}
           <PrimaryButton title={primaryTitle} tone="accent" onPress={() => finish(onPrimary)} />
         </Animated.View>
       </View>
@@ -272,17 +223,5 @@ const styles = StyleSheet.create({
   dotActive: {
     width: 22,
     backgroundColor: colors.warmTaupe,
-  },
-  progressTrack: {
-    height: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.border,
-    overflow: "hidden",
-    marginBottom: spacing.md,
-  },
-  progressFill: {
-    height: "100%",
-    borderRadius: radius.pill,
-    backgroundColor: colors.sage,
   },
 });

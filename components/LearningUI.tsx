@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.warmTaupe,
   },
   track: {
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   },
   cardLabel: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.1,
     color: colors.warmTaupe,
     marginBottom: 2,
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
   },
   progressText: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.textMuted,
   },
   registeredDot: {
@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
   },
   registeredDotText: {
     color: colors.white,
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: fonts.bodyBold,
   },
 });

@@ -27,6 +27,13 @@ import { markFirstRunComplete, markHomeCoachComplete, rewindGuidedTourStep } fro
 import { colors, fonts, spacing, typeScale } from "../../../lib/theme";
 import { useGuidedTourStep } from "../../../lib/useGuidedTourStep";
 import { useTodaysPlan } from "../../../lib/useTodaysPlan";
+import { useToday } from "../../../lib/useToday";
+import {
+  ageInDays,
+  unconfirmedTitle,
+  vaccineStatus,
+  type VaccineStatus,
+} from "../../../lib/vaccineStatus";
 
 /**
  * Child's landing hub.
@@ -40,9 +47,9 @@ import { useTodaysPlan } from "../../../lib/useTodaysPlan";
  * Below that, two tile groups: EXPLORE (Notice / Discover / This Stage —
  * each a short, personalized teaser for something to look at today) and
  * CARE (the day-to-day and longer-range sections — vaccines, stories,
- * progress, the kit — merged from childSections.ts's `care`,
- * `journey` and `need` groups into one visual group, since splitting them
- * into three same-styled labels added zones without adding meaning). Both
+ * progress — merged from childSections.ts's `care` and `journey`
+ * groups into one visual group, since splitting them
+ * into two same-styled labels added zones without adding meaning). Both
  * groups render as the same white icon-tile grid (see renderTiles below),
  * two-to-a-row except the odd one out, which stretches to a full-width row
  * instead of leaving a dangling gap next to an empty column (FeatureCard's
@@ -51,7 +58,6 @@ import { useTodaysPlan } from "../../../lib/useTodaysPlan";
 const ICONS: Record<ChildSection["slug"], FeatureIconName> = {
   milestones: "milestone",
   vaccinations: "vaccine",
-  kit: "kit",
   reports: "reports",
   guide: "guide",
   stories: "story",
@@ -88,7 +94,8 @@ export default function ChildHome() {
   const tourNext = afterOnboardingTour ? "&next=milestones" : "";
 
   const [milestoneStats, setMilestoneStats] = useState<{ achieved: number; total: number } | null>(null);
-  const [nextVaccination, setNextVaccination] = useState<VaccinationScheduleItem | null>(null);
+  const [vaccines, setVaccines] = useState<VaccineStatus<VaccinationScheduleItem> | null>(null);
+  const today = useToday();
   const [nextMilestone, setNextMilestone] = useState<Milestone | null>(null);
 
   // Same "today's plan" the Home tab reads — see components/ActivityCard.tsx.
@@ -142,17 +149,15 @@ export default function ChildHome() {
       setNextMilestone(outstanding.length > 0 ? outstanding[dayIndex % outstanding.length] : null);
 
       const recordedIds = new Set(recorded.map((v) => v.vaccination_id));
-      const ageDays = Math.floor(
-        (Date.now() - new Date(`${child.date_of_birth}T00:00:00`).getTime()) / 86_400_000
-      );
-      const remaining = schedule.filter((v) => !recordedIds.has(v.id));
-      setNextVaccination(remaining.find((v) => v.age_days >= ageDays) ?? remaining[0] ?? null);
+      setVaccines(vaccineStatus(schedule, recordedIds, ageInDays(child.date_of_birth)));
     } catch {}
   }, [child, ageMonths]);
 
+  // On focus as well as on mount, so coming back from a section shows what
+  // was just recorded there.
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
+    if (isFocused) void loadStats();
+  }, [isFocused, loadStats, today]);
 
   const skipGuidedTour = async () => {
     await Promise.all([markHomeCoachComplete(), markFirstRunComplete()]).catch(() => {});
@@ -169,7 +174,10 @@ export default function ChildHome() {
   const statusFor = (slug: ChildSection["slug"]): string | undefined => {
     switch (slug) {
       case "vaccinations":
-        return nextVaccination ? `Due around ${nextVaccination.age_label}` : "Up to date";
+        // Nothing loaded is not the same as nothing due.
+        if (!vaccines) return undefined;
+        if (vaccines.unconfirmed.length > 0) return `${vaccines.unconfirmed.length} to check`;
+        return vaccines.upcoming ? `Due around ${vaccines.upcoming.age_label}` : "Up to date";
       default:
         return undefined;
     }
@@ -177,11 +185,8 @@ export default function ChildHome() {
 
   /**
    * Only sections with real, already-loaded data to draw on get a
-   * personalized caption (age, next vaccination). Development Kit and
-   * Progress are still backend scaffolds with nothing genuine to say
-   * beyond the static line (see lib/childSections.ts), so they fall
-   * through unchanged rather than being personalized with nothing but the
-   * child's name.
+   * personalized caption (age, next vaccination); the rest keep their
+   * static line from lib/childSections.ts.
    */
   const descriptionFor = (section: ChildSection): string => {
     if (!child || !age) return section.description;
@@ -190,11 +195,11 @@ export default function ChildHome() {
         // The due date already lives in the status line below (see
         // statusFor) — repeating it here just duplicated the same phrase
         // twice on a two-line card.
-        return nextVaccination
-          ? `${child.name}'s next: ${nextVaccination.vaccine_name}.`
+        if (!vaccines) return section.description;
+        if (vaccines.unconfirmed.length > 0) return `${unconfirmedTitle(vaccines.unconfirmed.length)}.`;
+        return vaccines.upcoming
+          ? `${child.name}'s next: ${vaccines.upcoming.vaccine_name}.`
           : `${child.name}'s schedule, up to date for now.`;
-      case "kit":
-        return `Based on what ${child.name} is exploring right now.`;
       default:
         return section.description;
     }
@@ -274,14 +279,12 @@ export default function ChildHome() {
       onPress: () => router.push(childHref("guide")),
     });
   }
-  // CARE — childSections.ts's `care`, `journey` and `need` groups, merged
-  // into one visual group (vaccinations, stories, progress, the
-  // kit): day-to-day and longer-range, but all "things this app tracks for
-  // you", which reads as one group rather than three same-styled labels.
+  // CARE — childSections.ts's `care` and `journey` groups, merged into one
+  // visual group (vaccinations, stories, progress): day-to-day and longer-range, but all "things this app tracks for
+  // you", which reads as one group rather than two same-styled labels.
   const careTiles: ChildTile[] = [
     ...sectionsInGroup("care"),
     ...sectionsInGroup("journey"),
-    ...sectionsInGroup("need"),
   ].map((section) => ({
     key: section.slug,
     icon: ICONS[section.slug],

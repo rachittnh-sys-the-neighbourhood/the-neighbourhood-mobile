@@ -16,6 +16,8 @@ import { ModeProvider } from "../lib/ModeProvider";
 import { OnboardingProvider } from "../lib/OnboardingProvider";
 import { registerServiceWorker } from "../lib/registerServiceWorker";
 
+export { RootErrorBoundary as ErrorBoundary } from "../components/RootErrorBoundary";
+
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {

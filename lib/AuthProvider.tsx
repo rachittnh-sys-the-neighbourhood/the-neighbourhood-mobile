@@ -3,8 +3,10 @@ import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
 import { useRouter } from "expo-router";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import * as family from "./db/family";
-import { isAccountLinked } from "./db/session";
+import { deleteOwnAccount, isAccountLinked } from "./db/session";
 import type { Child, Profile } from "./db/types";
+import { clearLocalFamilyData, clearStoredSession } from "./localData";
+import { cancelAllReminders } from "./notifications";
 import { initialAuthCallbackError, supabase } from "./supabase";
 
 /**
@@ -78,21 +80,22 @@ type AuthState = {
   accountEmail: string | null;
   hydrateFamily: (input: { profile: Profile; child: Child }) => void;
   refreshFamily: () => Promise<void>;
+  /** Called once a screen has shown authCallbackError. */
+  clearAuthNotice: () => void;
   /**
    * What app/connection-error.tsx's "Try again" calls — deliberately not
-   * refreshFamily. That function reads whatever session getSession() already
-   * has cached, which is exactly what's broken when this screen is showing:
-   * a stale or dead access token that keeps 401ing the same way no matter
-   * how many times it's read. This forces a real refreshSession() call
-   * instead, and if THAT comes back with anything other than a retryable
-   * network error, the refresh token itself is dead (expired, reused,
-   * revoked) and no amount of tapping "Try again" will ever fix it — so this
-   * signs the parent out immediately rather than leave them pressing a
-   * button that can only ever fail, the way they previously had to discover
-   * "Sign out" themselves.
+   * refreshFamily, which would reuse whatever stale access token is
+   * already failing. This forces a real refreshSession(). A network-type
+   * failure leaves everything in place to retry. Any other failure means
+   * the server rejected the refresh token itself: a linked parent is
+   * signed out so they can sign straight back in, and an unlinked one is
+   * told plainly what happened instead of landing on Welcome unexplained.
    */
   retryConnection: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** Permanently deletes the account and all its data, then signs out.
+   *  Throws, leaving everything untouched, if the server didn't delete it. */
+  deleteAccount: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -109,7 +112,7 @@ export function AuthProvider({ children: appChildren }: { children: React.ReactN
   const [connectionError, setConnectionError] = useState<string | null>(null);
   // Read once, synchronously, at module load — see lib/supabase.ts for why
   // this can't come from anything supabase.auth.getSession() returns.
-  const [authCallbackError] = useState<string | null>(initialAuthCallbackError);
+  const [authCallbackError, setAuthCallbackError] = useState<string | null>(initialAuthCallbackError);
   // Which user id `child` currently reflects. Lets fetchFamily tell "a
   // slower fetch for the SAME user landed late" (keep the newer local
   // state) apart from "the signed-in identity actually changed" (an old
@@ -167,7 +170,20 @@ export function AuthProvider({ children: appChildren }: { children: React.ReactN
 
   const retryConnection = async () => {
     const { data, error } = await supabase.auth.refreshSession();
-    if (error && !isAuthRetryableFetchError(error)) {
+    if (error) {
+      if (isAuthRetryableFetchError(error)) return;
+      // The access token may still be valid even though the refresh was
+      // refused, in which case the SDK keeps the session and so do we.
+      const { data: current } = await supabase.auth.getSession();
+      if (current.session?.user?.id) {
+        await fetchFamily(current.session.user.id);
+        return;
+      }
+      setAuthCallbackError(
+        isAccountLinked(session?.user)
+          ? "You've been signed out. Sign in again to find your family."
+          : "This phone's connection to your family has expired, and there was no sign-in attached to restore it. Please write to founders@theneighbourhood.co.in before starting again."
+      );
       await signOut();
       return;
     }
@@ -213,12 +229,24 @@ export function AuthProvider({ children: appChildren }: { children: React.ReactN
     setProfile(null);
     setChild(null);
     setKids([]);
-    await supabase.auth.signOut();
+    // Reminders carry the child's name, so they go with the session.
+    await cancelAllReminders().catch(() => {});
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      await clearStoredSession().catch(() => {});
+      setSession(null);
+    }
     // Without this, the app just stays on whatever screen was open (e.g.
     // the Profile modal) instead of landing back on "/", which is what
     // re-evaluates auth state and sends a signed-out family to /welcome —
     // see app/index.tsx.
     router.replace("/");
+  };
+
+  const deleteAccount = async () => {
+    await deleteOwnAccount();
+    await clearLocalFamilyData().catch(() => {});
+    await signOut();
   };
 
   const hydrateFamily = (input: { profile: Profile; child: Child }) => {
@@ -274,6 +302,8 @@ export function AuthProvider({ children: appChildren }: { children: React.ReactN
         refreshFamily,
         retryConnection,
         signOut,
+        deleteAccount,
+        clearAuthNotice: () => setAuthCallbackError(null),
       }}
     >
       {appChildren}

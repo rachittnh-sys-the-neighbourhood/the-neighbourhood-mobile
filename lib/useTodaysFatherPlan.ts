@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as fatherPlans from "./db/fatherPlans";
 import type { FatherActivityCategory, FatherDailyPlan } from "./db/types";
+import { useToday } from "./useToday";
 
 /**
  * Owns the father's own daily support plan: fetch and swap.
@@ -32,6 +33,7 @@ export function useTodaysFatherPlan(
   const [error, setError] = useState<string | null>(null);
   const [swapping, setSwapping] = useState<FatherActivityCategory | null>(null);
 
+  const today = useToday();
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -59,7 +61,7 @@ export function useTodaysFatherPlan(
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [profileId, refreshKey]);
+  }, [profileId, refreshKey, today]);
 
   useEffect(() => {
     void load();

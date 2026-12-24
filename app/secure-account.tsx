@@ -1,10 +1,12 @@
+import * as AppleAuthentication from "expo-apple-authentication";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FadeIn, Hint, Prompt } from "../components/onboarding";
 import { PrimaryButton, TextField } from "../components/ui";
 import { useAuth } from "../lib/AuthProvider";
+import { EMAIL_OTP_READY, IDENTITY_LINKING_READY } from "../lib/authMode";
 import * as session from "../lib/db/session";
 import { colors, fonts, radius, spacing, typeScale } from "../lib/theme";
 
@@ -13,7 +15,7 @@ function isValidEmail(value: string): boolean {
 }
 
 /**
- * Attaching an email to an anonymous account.
+ * Attaching a sign-in (Google, Apple or email) to an anonymous account.
  *
  * The product deliberately skips the account at the front door — a parent
  * gets to a plan without ever seeing a signup form. The cost is that until
@@ -29,12 +31,44 @@ function isValidEmail(value: string): boolean {
  */
 export default function SecureAccount() {
   const router = useRouter();
-  const { child, accountLinked, accountEmail } = useAuth();
+  const { child, accountLinked, accountEmail, authCallbackError, clearAuthNotice, refreshFamily } =
+    useAuth();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [linking, setLinking] = useState<"google" | "apple" | null>(null);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+
   const childName = child?.name ?? "your child";
+
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
+  }, []);
+
+  // On web, Google reports a failed link by reloading the app with an error
+  // in the address; app/index.tsx sends the parent back here to see it.
+  useEffect(() => {
+    if (!authCallbackError) return;
+    setError(session.linkErrorMessage(authCallbackError));
+    clearAuthNotice();
+  }, [authCallbackError, clearAuthNotice]);
+
+  const close = () => (router.canGoBack() ? router.back() : router.replace("/home"));
+
+  const link = async (provider: "google" | "apple") => {
+    setLinking(provider);
+    setError(null);
+    try {
+      const linked = await (provider === "google" ? session.linkGoogle() : session.linkApple());
+      if (linked) await refreshFamily();
+    } catch (err) {
+      setError(session.linkErrorMessage(err instanceof Error ? err.message : ""));
+    } finally {
+      setLinking(null);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -61,12 +95,12 @@ export default function SecureAccount() {
           <FadeIn>
             <Prompt>You&rsquo;re already safe.</Prompt>
             <Hint>
-              This family is attached to {accountEmail}. Sign in with that address
+              This family is attached to {accountEmail}. Sign in with that account
               on any device and {childName}&rsquo;s record comes with you.
             </Hint>
           </FadeIn>
           <View style={styles.footer}>
-            <PrimaryButton title="Done" onPress={() => router.back()} />
+            <PrimaryButton title="Done" onPress={close} />
           </View>
         </View>
       </SafeAreaView>
@@ -75,12 +109,12 @@ export default function SecureAccount() {
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
-      <View style={styles.inner}>
+      <ScrollView contentContainerStyle={styles.inner} keyboardShouldPersistTaps="handled">
         <FadeIn>
           <Prompt>Keep {childName}&rsquo;s record safe.</Prompt>
           <Hint>
-            Everything you&rsquo;ve saved lives on this phone right now. Add an
-            email and it follows you to a new one.
+            Right now your family can only be opened from this phone. Attach a
+            sign-in and it follows you to a new one.
           </Hint>
 
           <View style={styles.stakes}>
@@ -96,7 +130,27 @@ export default function SecureAccount() {
             ))}
           </View>
 
-          <View style={styles.field}>
+          {IDENTITY_LINKING_READY && (
+            <View style={styles.providers}>
+              {appleAvailable && (
+                <PrimaryButton
+                  title="Save with Apple"
+                  onPress={() => void link("apple")}
+                  loading={linking === "apple"}
+                  disabled={linking !== null || busy}
+                />
+              )}
+              <PrimaryButton
+                title="Save with Google"
+                onPress={() => void link("google")}
+                loading={linking === "google"}
+                disabled={linking !== null || busy}
+              />
+            </View>
+          )}
+
+          {EMAIL_OTP_READY && (
+            <View style={styles.field}>
             <TextField
               label="Email"
               value={email}
@@ -107,32 +161,39 @@ export default function SecureAccount() {
               autoComplete="email"
               editable={!busy}
             />
-          </View>
+            </View>
+          )}
 
           {error && <Text style={styles.error}>{error}</Text>}
 
           <Text style={styles.reassure}>
-            No password. We send a six-digit code, and we don&rsquo;t email you
-            anything else.
+            {EMAIL_OTP_READY
+              ? "No password. If you use email, we send a six-digit code and nothing else."
+              : IDENTITY_LINKING_READY
+                ? "No new password. Nothing is posted or shared."
+                : "Saving to an account isn't available just yet. Until it is, please don't remove the app or clear its data."}
           </Text>
         </FadeIn>
 
         <View style={styles.footer}>
-          <PrimaryButton
-            title="Send the code"
-            onPress={submit}
-            loading={busy}
-            disabled={!isValidEmail(email)}
-          />
+          {EMAIL_OTP_READY && (
+            <PrimaryButton
+              title="Send the code"
+              onPress={submit}
+              loading={busy}
+              disabled={!isValidEmail(email) || linking !== null}
+            />
+          )}
           <Pressable
-            onPress={() => router.back()}
+            onPress={close}
             hitSlop={10}
+            accessibilityRole="button"
             style={({ pressed }) => pressed && { opacity: 0.6 }}
           >
             <Text style={styles.later}>Not now</Text>
           </Pressable>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -140,7 +201,7 @@ export default function SecureAccount() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   inner: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xl,
   },
@@ -169,6 +230,10 @@ const styles = StyleSheet.create({
     fontSize: typeScale.bodySmall,
     lineHeight: typeScale.bodySmall * 1.5,
     color: colors.charcoal,
+  },
+  providers: {
+    marginTop: spacing.xl,
+    gap: spacing.sm,
   },
   field: {
     marginTop: spacing.xl,

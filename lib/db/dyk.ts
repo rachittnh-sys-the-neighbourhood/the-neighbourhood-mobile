@@ -76,6 +76,23 @@ export function pickFactIndex(poolLength: number, familySeed: number): number {
   return hashToIndex(dayIndex + familySeed, poolLength);
 }
 
+/** Lanes that are simply warm, whoever is reading. The full pool includes
+ *  cards that are a strange hello for someone who joined an hour ago. */
+const WELCOMING_LANES = new Set(["Children are fascinating", "Child's eyes", "Feel good"]);
+const FIRST_WEEK_MS = 7 * 86_400_000;
+
+/** Narrows the pool during a family's first week. Falls back to the whole
+ *  pool if an age has no welcoming cards. */
+export function welcomingFacts(
+  pool: DidYouKnowFact[],
+  joinedAt: string,
+  now: number = Date.now()
+): DidYouKnowFact[] {
+  if (now - new Date(joinedAt).getTime() >= FIRST_WEEK_MS) return pool;
+  const warm = pool.filter((fact) => WELCOMING_LANES.has(fact.lane));
+  return warm.length > 0 ? warm : pool;
+}
+
 /** Turns a child id (or any string) into a small integer seed for
  *  pickFactIndex -- so the per-day pick varies by family. */
 export function hashString(s: string): number {

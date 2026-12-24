@@ -332,51 +332,9 @@ export const COURSES: Course[] = [
   },
 ];
 
-export const WORKSHOPS: Workshop[] = [
-  {
-    slug: "live-sleep-qa",
-    title: "Live Q&A: Surviving the Sleep Regression",
-    description:
-      "Bring your specific situation. A paediatric sleep consultant takes real questions live for an hour.",
-    instructor: { name: "Dr. Meera Nair", credential: "Paediatric Sleep Consultant" },
-    startsAt: "2026-08-14T17:00:00.000Z",
-    durationMinutes: 60,
-    location: { mode: "online", joinUrl: "https://example.com/live/sleep-qa" },
-    capacity: 200,
-  },
-  {
-    slug: "starting-solids-workshop",
-    title: "Starting Solids: Hands-On Workshop",
-    description:
-      "A small in-person session covering first purées through finger foods, with tasting samples for the grown-ups.",
-    instructor: { name: "Priya Shah", credential: "Paediatric Dietitian" },
-    startsAt: "2026-08-22T09:30:00.000Z",
-    durationMinutes: 90,
-    location: { mode: "in_person", venue: "The Neighbourhood Studio, Bandra West" },
-    capacity: 20,
-  },
-  {
-    slug: "toddler-behaviour-clinic",
-    title: "Toddler Behaviour Clinic",
-    description:
-      "Tantrums, boundaries, and what's developmentally normal. An open clinic-style session for parents of 1–3 year olds.",
-    instructor: { name: "Arjun Mehta", credential: "Child Psychologist" },
-    startsAt: "2026-09-03T18:30:00.000Z",
-    durationMinutes: 75,
-    location: { mode: "online", joinUrl: "https://example.com/live/toddler-behaviour" },
-  },
-  {
-    slug: "new-parent-wellbeing-circle",
-    title: "New Parent Wellbeing Circle",
-    description:
-      "A guided peer-support circle for parents in the first year. Practical tools, held space, and no cameras required.",
-    instructor: { name: "Fatima Rizvi", credential: "Perinatal Mental Health Counsellor" },
-    startsAt: "2026-08-18T16:00:00.000Z",
-    durationMinutes: 60,
-    location: { mode: "online", joinUrl: "https://example.com/live/wellbeing-circle" },
-    capacity: 15,
-  },
-];
+/** Empty until a real session is booked with a real, named host. Every
+ *  workshop surface hides itself while this is. */
+export const WORKSHOPS: Workshop[] = [];
 
 /* ------------------------------------------------------------------ */
 /* Selectors                                                            */

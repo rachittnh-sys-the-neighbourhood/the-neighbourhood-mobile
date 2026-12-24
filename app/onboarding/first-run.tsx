@@ -640,7 +640,7 @@ const styles = StyleSheet.create({
   notYetRow: { gap: 2 },
   notYetLabel: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.1,
     color: colors.warmTaupe,
   },

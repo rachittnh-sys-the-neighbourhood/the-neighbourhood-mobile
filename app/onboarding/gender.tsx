@@ -54,6 +54,9 @@ export default function Gender() {
               <Pressable
                 key={option}
                 onPress={() => setGender(option)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={option}
                 style={[styles.card, selected && styles.cardSelected]}
               >
                 <Text style={styles.cardTitle}>{option}</Text>
