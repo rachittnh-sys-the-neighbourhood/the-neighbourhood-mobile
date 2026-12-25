@@ -1,5 +1,5 @@
 import * as AppleAuthentication from "expo-apple-authentication";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -31,6 +31,8 @@ function isValidEmail(value: string): boolean {
  */
 export default function SecureAccount() {
   const router = useRouter();
+  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  const [justLinked, setJustLinked] = useState(false);
   const { child, accountLinked, accountEmail, authCallbackError, clearAuthNotice, refreshFamily } =
     useAuth();
   const [email, setEmail] = useState("");
@@ -52,6 +54,7 @@ export default function SecureAccount() {
   useEffect(() => {
     if (!authCallbackError) return;
     setError(session.linkErrorMessage(authCallbackError));
+    void session.takeLinkStarted();
     clearAuthNotice();
   }, [authCallbackError, clearAuthNotice]);
 
@@ -62,7 +65,10 @@ export default function SecureAccount() {
     setError(null);
     try {
       const linked = await (provider === "google" ? session.linkGoogle() : session.linkApple());
-      if (linked) await refreshFamily();
+      if (linked) {
+        setJustLinked(true);
+        await refreshFamily();
+      }
     } catch (err) {
       setError(session.linkErrorMessage(err instanceof Error ? err.message : ""));
     } finally {
@@ -93,7 +99,7 @@ export default function SecureAccount() {
       <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
         <View style={styles.inner}>
           <FadeIn>
-            <Prompt>You&rsquo;re already safe.</Prompt>
+            <Prompt>{saved || justLinked ? "Your family is saved." : "You’re already safe."}</Prompt>
             <Hint>
               This family is attached to {accountEmail}. Sign in with that account
               on any device and {childName}&rsquo;s record comes with you.
@@ -233,6 +239,7 @@ const styles = StyleSheet.create({
   },
   providers: {
     marginTop: spacing.xl,
+    marginBottom: spacing.md,
     gap: spacing.sm,
   },
   field: {

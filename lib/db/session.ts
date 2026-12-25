@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as AppleAuthentication from "expo-apple-authentication";
 import * as Crypto from "expo-crypto";
 import * as Linking from "expo-linking";
@@ -249,13 +250,35 @@ async function completeBrowserAuth(
 /** Plain words for a failed attempt to attach a sign-in. */
 export function linkErrorMessage(raw: string): string {
   const message = raw.toLowerCase();
-  if (message.includes("already linked") || message.includes("already_exists")) {
+  // Supabase says "already linked to another user" for someone else's account
+  // and plain "already linked" when it is attached to this very family.
+  if (message.includes("already linked") && !message.includes("another user")) {
+    return "That account is already attached to this family, so you can sign in with it on any device.";
+  }
+  if (message.includes("already linked") || message.includes("already_exists") || message.includes("already been registered")) {
     return "That account is already attached to another family. Try a different one.";
   }
   if (message.includes("access_denied") || message.includes("denied") || message.includes("cancel")) {
     return "That was cancelled. Nothing has changed.";
   }
   return "We couldn't save your family just now. Nothing has been lost, so please try again.";
+}
+
+const LINK_STARTED_KEY = "tn.linkStarted.v1";
+
+/**
+ * Whether this page load is the return from a "Save with Google" that began
+ * here. On web the app reloads in between, so without this note the parent
+ * would land on Home with nothing to say it worked. Reads once, then forgets.
+ */
+export async function takeLinkStarted(): Promise<boolean> {
+  try {
+    const started = (await AsyncStorage.getItem(LINK_STARTED_KEY)) === "1";
+    if (started) await AsyncStorage.removeItem(LINK_STARTED_KEY);
+    return started;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -271,11 +294,15 @@ export function linkErrorMessage(raw: string): string {
 export async function linkGoogle(): Promise<boolean> {
   const operation = "session.linkGoogle";
   if (Platform.OS === "web") {
+    await AsyncStorage.setItem(LINK_STARTED_KEY, "1").catch(() => {});
     const { error } = await supabase.auth.linkIdentity({
       provider: "google",
       options: { redirectTo: window.location.origin + "/" },
     });
-    if (error) throw new DbError(operation, error);
+    if (error) {
+      await takeLinkStarted();
+      throw new DbError(operation, error);
+    }
     return false;
   }
   const redirectTo = Linking.createURL("auth-callback");

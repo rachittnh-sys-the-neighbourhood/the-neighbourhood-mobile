@@ -62,12 +62,10 @@ export const EMAIL_OTP_READY = false;
  * sign-in to the account it already has, keeping the same user id.
  *
  * Needs "manual linking" enabled in Supabase under Authentication → Sign In /
- * Providers. Until then linkIdentity is rejected, so the offer stays hidden,
- * for the same reason as above.
- *
- * FLIP THIS TO true once that setting is on.
+ * Providers, which it is. If that is ever turned off, linkIdentity is
+ * rejected and this must go back to false so the offer is hidden again.
  */
-export const IDENTITY_LINKING_READY: boolean = false;
+export const IDENTITY_LINKING_READY: boolean = true;
 
 /** Whether there is any working way to save a family to an account. */
 export const ACCOUNT_SAVING_READY: boolean = EMAIL_OTP_READY || IDENTITY_LINKING_READY;
