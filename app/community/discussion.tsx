@@ -15,6 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useAuth } from "../../lib/AuthProvider";
 import { computeAge } from "../../lib/childAge";
+import { EXAMPLE_NOTE } from "../../lib/communityExamples";
 import * as communityDb from "../../lib/db/community";
 import { Discussion, Reply, TOPIC_LABEL } from "../../lib/db/communityTypes";
 import { currentUserId } from "../../lib/db/session";
@@ -139,19 +140,28 @@ export default function DiscussionDetail() {
             )}
           </View>
 
+          {discussion.is_example && (
+            <View style={styles.exampleBanner}>
+              <Text style={styles.exampleBannerTitle}>Example</Text>
+              <Text style={styles.exampleBannerText}>{EXAMPLE_NOTE}</Text>
+            </View>
+          )}
+
           {/* Question Title & Body */}
           <Text style={styles.discussionTitle}>{discussion.title}</Text>
           <Text style={styles.discussionBody}>{discussion.body}</Text>
 
           {/* Question Author Meta */}
-          <View style={styles.authorMetaRow}>
-            <View style={styles.authorCircle}>
-              <Text style={styles.authorInitial}>{discussion.author_initial}</Text>
+          {!discussion.is_example && (
+            <View style={styles.authorMetaRow}>
+              <View style={styles.authorCircle}>
+                <Text style={styles.authorInitial}>{discussion.author_initial}</Text>
+              </View>
+              <Text style={styles.authorText}>
+                Parent of {discussion.author_child_age_months}m old · {discussion.created_at}
+              </Text>
             </View>
-            <Text style={styles.authorText}>
-              Parent of {discussion.author_child_age_months}m old · {discussion.created_at}
-            </Text>
-          </View>
+          )}
 
           {/* Only the parent who posted this can close it out — nobody
               else's discussion can be marked resolved out from under
@@ -180,10 +190,17 @@ export default function DiscussionDetail() {
 
           <View style={styles.divider} />
 
+          {discussion.is_example && discussion.expert_reply && (
+            <View style={styles.expertCard}>
+              <Text style={styles.expertName}>Sample response</Text>
+              <Text style={styles.expertBody}>{discussion.expert_reply.body}</Text>
+            </View>
+          )}
+
           {/* Expert answer card, if present. The "verified" badge is only
               ever shown for a genuinely verified professional — see
               ExpertReply.is_verified in lib/db/communityTypes.ts. */}
-          {discussion.expert_reply && (
+          {!discussion.is_example && discussion.expert_reply && (
             <View style={styles.expertCard}>
               <View style={styles.expertTopRow}>
                 <View style={styles.expertBadgeRow}>
@@ -205,11 +222,11 @@ export default function DiscussionDetail() {
           )}
 
           {/* Replies Section Header */}
-          <Text style={styles.repliesHeader}>
-            Parent Responses ({replies.length})
-          </Text>
+          {(!discussion.is_example || replies.length > 0) && (
+            <Text style={styles.repliesHeader}>Parent Responses ({replies.length})</Text>
+          )}
 
-          {replies.length === 0 ? (
+          {replies.length === 0 && discussion.is_example ? null : replies.length === 0 ? (
             <View style={styles.emptyReplies}>
               <Text style={styles.emptyRepliesText}>
                 No replies yet. Share your experience or advice with this parent!
@@ -235,32 +252,44 @@ export default function DiscussionDetail() {
           )}
         </ScrollView>
 
-        {/* Reply Composer */}
-        <View style={styles.composer}>
-          <TextInput
-            style={styles.composerInput}
-            value={replyText}
-            onChangeText={setReplyText}
-            placeholder="Share your experience or words of support…"
-            placeholderTextColor={colors.textMuted}
-            multiline
-            maxLength={500}
-          />
-          <Pressable
-            onPress={handleSendReply}
-            disabled={!replyText.trim() || submitting}
-            style={[
-              styles.sendButton,
-              (!replyText.trim() || submitting) && styles.sendButtonDisabled,
-            ]}
-          >
-            {submitting ? (
-              <ActivityIndicator color={colors.white} size="small" />
-            ) : (
-              <Text style={styles.sendButtonText}>Reply</Text>
-            )}
-          </Pressable>
-        </View>
+        {/* Reply Composer. Nobody is waiting for an answer on an example. */}
+        {discussion.is_example ? (
+          <View style={styles.composer}>
+            <Pressable
+              onPress={() => router.push("/community/ask")}
+              style={[styles.sendButton, styles.askOwnButton]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.sendButtonText}>Ask your own question</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.composer}>
+            <TextInput
+              style={styles.composerInput}
+              value={replyText}
+              onChangeText={setReplyText}
+              placeholder="Share your experience or words of support…"
+              placeholderTextColor={colors.textMuted}
+              multiline
+              maxLength={500}
+            />
+            <Pressable
+              onPress={handleSendReply}
+              disabled={!replyText.trim() || submitting}
+              style={[
+                styles.sendButton,
+                (!replyText.trim() || submitting) && styles.sendButtonDisabled,
+              ]}
+            >
+              {submitting ? (
+                <ActivityIndicator color={colors.white} size="small" />
+              ) : (
+                <Text style={styles.sendButtonText}>Reply</Text>
+              )}
+            </Pressable>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -295,6 +324,27 @@ function VerifiedDoctorIcon() {
 }
 
 const styles = StyleSheet.create({
+  exampleBanner: {
+    backgroundColor: colors.softSandLighter,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.xs,
+  },
+  exampleBannerTitle: {
+    fontSize: typeScale.bodySmall,
+    fontFamily: fonts.bodySemiBold,
+    color: colors.charcoal,
+  },
+  exampleBannerText: {
+    fontFamily: fonts.body,
+    fontSize: typeScale.bodySmall,
+    lineHeight: 20,
+    color: colors.charcoal,
+  },
+  askOwnButton: {
+    flex: 1,
+  },
   screen: {
     flex: 1,
     backgroundColor: colors.cream,
