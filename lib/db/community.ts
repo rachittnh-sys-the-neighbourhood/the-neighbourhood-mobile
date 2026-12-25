@@ -87,6 +87,7 @@ function toReply(row: ReplyRow, discussionId: string): Reply {
   return {
     id: row.id,
     discussion_id: discussionId,
+    author_id: row.author_id,
     author_initial: row.author_initial,
     author_child_age_months: row.author_child_age_months,
     body: row.body,
@@ -111,6 +112,7 @@ function expertReplies(row: DiscussionRow, badges: Badges): ExpertReply[] {
     if (!badge) return [];
     return {
       id: r.id,
+      author_id: r.author_id,
       expert_name: badge.full_name,
       credential: PROFESSION_LABEL[badge.profession] ?? "",
       body: r.body,
@@ -139,6 +141,7 @@ function badgesFor(rows: DiscussionRow[]): Promise<Badges> {
 function toExpertReply(row: ReplyRow): ExpertReply {
   return {
     id: row.id,
+    author_id: row.author_id,
     expert_name: row.expert_name ?? "Expert",
     credential: row.credential ?? "",
     body: row.body,
@@ -379,6 +382,38 @@ export async function setDiscussionResolved(discussionId: string, resolved: bool
     .update({ is_resolved: resolved })
     .eq("id", discussionId);
   if (error) throw error;
+}
+
+// Feeds stay mounted behind the thread that was just deleted, so they check
+// this rather than showing a question that is already gone.
+const deletedDiscussions = new Set<string>();
+export const isDeletedDiscussion = (id: string) => deletedDiscussions.has(id);
+
+/**
+ * Deletes the caller's own question, along with its replies. Row security
+ * makes someone else's post match nothing rather than fail, so an empty
+ * result is treated as a failure.
+ */
+export async function deleteDiscussion(id: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("community_discussions")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("community.deleteDiscussion: nothing deleted");
+  deletedDiscussions.add(id);
+}
+
+/** Deletes one of the caller's own replies. */
+export async function deleteReply(id: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("community_replies")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("community.deleteReply: nothing deleted");
 }
 
 /**

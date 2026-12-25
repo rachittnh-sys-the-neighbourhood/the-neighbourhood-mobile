@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
+import { ActionSheetDialog } from "../../components/ActionSheetDialog";
 import { useAuth } from "../../lib/AuthProvider";
 import { computeAge } from "../../lib/childAge";
 import { EXAMPLE_NOTE } from "../../lib/communityExamples";
@@ -35,6 +36,8 @@ export default function DiscussionDetail() {
   const [replies, setReplies] = useState<Reply[]>([]);
   const [experts, setExperts] = useState<ExpertReply[]>([]);
   const [explained, setExplained] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ kind: "question" | "reply"; id: string } | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -88,6 +91,36 @@ export default function DiscussionDetail() {
       setSubmitting(false);
     }
   };
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace("/community"));
+
+  const handleDelete = async (target: { kind: "question" | "reply"; id: string }) => {
+    try {
+      if (target.kind === "question") {
+        await communityDb.deleteDiscussion(target.id);
+        leave();
+        return;
+      }
+      await communityDb.deleteReply(target.id);
+      setReplies((prev) => prev.filter((r) => r.id !== target.id));
+      setExperts((prev) => prev.filter((r) => r.id !== target.id));
+    } catch {
+      setDeleteFailed(true);
+      setDeleting(target);
+    }
+  };
+
+  const deleteLink = (kind: "question" | "reply", id: string) => (
+    <Pressable
+      onPress={() => setDeleting({ kind, id })}
+      hitSlop={10}
+      style={styles.deleteLink}
+      accessibilityRole="button"
+      accessibilityLabel={kind === "question" ? "Delete my question" : "Delete my reply"}
+    >
+      <Text style={styles.deleteLinkText}>Delete</Text>
+    </Pressable>
+  );
 
   const handleToggleResolved = async () => {
     if (!discussion) return;
@@ -176,25 +209,28 @@ export default function DiscussionDetail() {
               else's discussion can be marked resolved out from under
               them. */}
           {viewerId && discussion.author_id === viewerId && (
-            <Pressable
-              onPress={handleToggleResolved}
-              disabled={togglingResolved}
-              style={({ pressed }) => [
-                styles.resolveButton,
-                discussion.is_resolved && styles.resolveButtonActive,
-                (pressed || togglingResolved) && { opacity: 0.7 },
-              ]}
-              accessibilityRole="button"
-            >
-              <Text
-                style={[
-                  styles.resolveButtonText,
-                  discussion.is_resolved && styles.resolveButtonTextActive,
+            <View style={styles.ownActions}>
+              <Pressable
+                onPress={handleToggleResolved}
+                disabled={togglingResolved}
+                style={({ pressed }) => [
+                  styles.resolveButton,
+                  discussion.is_resolved && styles.resolveButtonActive,
+                  (pressed || togglingResolved) && { opacity: 0.7 },
                 ]}
+                accessibilityRole="button"
               >
-                {discussion.is_resolved ? "Resolved · tap to reopen" : "Mark as resolved"}
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.resolveButtonText,
+                    discussion.is_resolved && styles.resolveButtonTextActive,
+                  ]}
+                >
+                  {discussion.is_resolved ? "Resolved · tap to reopen" : "Mark as resolved"}
+                </Text>
+              </Pressable>
+              {deleteLink("question", discussion.id)}
+            </View>
           )}
 
           <View style={styles.divider} />
@@ -234,6 +270,7 @@ export default function DiscussionDetail() {
                 )}
                 <Text style={styles.expertBody}>{expert.body}</Text>
                 <Text style={styles.expertTime}>{expert.created_at}</Text>
+                {viewerId && expert.author_id === viewerId && deleteLink("reply", expert.id)}
               </View>
             ))}
 
@@ -263,6 +300,7 @@ export default function DiscussionDetail() {
                   </View>
                 </View>
                 <Text style={styles.replyBody}>{reply.body}</Text>
+                {viewerId && reply.author_id === viewerId && deleteLink("reply", reply.id)}
               </View>
             ))
           )}
@@ -308,6 +346,26 @@ export default function DiscussionDetail() {
           </View>
         )}
       </KeyboardAvoidingView>
+
+      <ActionSheetDialog
+        visible={!!deleting}
+        title={
+          deleteFailed
+            ? "That didn't delete. Check your connection and try again."
+            : deleting?.kind === "question"
+              ? "Delete this question and all its replies? This can't be undone."
+              : "Delete this reply? This can't be undone."
+        }
+        options={
+          deleting
+            ? [{ label: "Delete", destructive: true, onPress: () => void handleDelete(deleting) }]
+            : []
+        }
+        onDismiss={() => {
+          setDeleting(null);
+          setDeleteFailed(false);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -341,6 +399,21 @@ function VerifiedDoctorIcon() {
 }
 
 const styles = StyleSheet.create({
+  ownActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    marginTop: spacing.md,
+  },
+  deleteLink: {
+    alignSelf: "flex-start",
+    paddingVertical: spacing.sm,
+  },
+  deleteLinkText: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: typeScale.bodySmall,
+    color: colors.error,
+  },
   exampleBanner: {
     backgroundColor: colors.softSandLighter,
     borderRadius: radius.md,
@@ -451,7 +524,6 @@ const styles = StyleSheet.create({
     color: "#5E7360",
   },
   resolveButton: {
-    marginTop: spacing.md,
     alignSelf: "flex-start",
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm - 2,
