@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   LayoutAnimation,
@@ -16,7 +16,10 @@ import Svg, { Path } from "react-native-svg";
 import { useAuth } from "../../../lib/AuthProvider";
 import { computeAge } from "../../../lib/childAge";
 import * as growth from "../../../lib/db/growth";
-import { cancelReminder, scheduleVaccinationReminders } from "../../../lib/notifications";
+import { localDateKey } from "../../../lib/localDate";
+import { scheduleVaccinationReminders } from "../../../lib/notifications";
+import { useToday } from "../../../lib/useToday";
+import { ageInDays, unconfirmedTitle, vaccineStatus } from "../../../lib/vaccineStatus";
 import {
   VACCINE_TIERS,
   VACCINE_TIER_BLURB,
@@ -60,6 +63,9 @@ export default function Vaccinations() {
   const { child } = useAuth();
   const [schedule, setSchedule] = useState<VaccinationScheduleItem[]>([]);
   const [recorded, setRecorded] = useState<Set<string>>(new Set());
+  // The latest set, for work that finishes after a second dose is tapped.
+  const recordedRef = useRef(recorded);
+  recordedRef.current = recorded;
   const [records, setRecords] = useState<Map<string, ChildVaccination>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -73,22 +79,17 @@ export default function Vaccinations() {
     setActiveTier(tier);
   };
 
-  const ageDays = child
-    ? Math.floor(
-        (Date.now() - new Date(child.date_of_birth + "T00:00:00").getTime()) / 86_400_000
-      )
-    : 0;
+  const today = useToday();
+  const ageDays = useMemo(() => (child ? ageInDays(child.date_of_birth) : 0), [child, today]);
 
   /**
-   * The single next thing on the schedule — same rule Home and the Child
-   * hub use for their own "coming up" preview: earliest not-yet-given item
-   * at or after today, falling back to the earliest overdue one so a
-   * parent who's behind still sees something rather than nothing.
+   * What's coming next, and which earlier essential doses aren't marked —
+   * shared with Home and the Child hub, see lib/vaccineStatus.ts.
    */
-  const nextDue = useMemo(() => {
-    const upcoming = schedule.filter((s) => !recorded.has(s.id));
-    return upcoming.find((s) => s.age_days >= ageDays) ?? upcoming[0] ?? null;
-  }, [schedule, recorded, ageDays]);
+  const { unconfirmed, upcoming: nextDue } = useMemo(
+    () => vaccineStatus(schedule, recorded, ageDays),
+    [schedule, recorded, ageDays]
+  );
   const daysUntilDue = nextDue ? nextDue.age_days - ageDays : null;
   const dueSoon = daysUntilDue !== null && daysUntilDue <= DUE_SOON_DAYS;
 
@@ -145,11 +146,17 @@ export default function Vaccinations() {
         const saved = await growth.recordVaccination({
           childId: child.id,
           vaccinationId: item.id,
-          administeredOn: new Date().toISOString().slice(0, 10),
+          administeredOn: localDateKey(),
         });
         setRecords((prev) => new Map(prev).set(item.id, saved));
-        void cancelReminder(`vaccine-${child.id}-${item.id}`);
       }
+      scheduleVaccinationReminders(
+        child.id,
+        child.name,
+        child.date_of_birth,
+        schedule,
+        recordedRef.current
+      ).catch(() => {});
     } catch {
       setRecorded((prev) => {
         const next = new Set(prev);
@@ -253,6 +260,27 @@ export default function Vaccinations() {
         A gentle record of {child?.name ?? "your little one"}&rsquo;s vaccines: tap
         anything already done. Your paediatrician always has the final word.
       </Text>
+
+      {unconfirmed.length > 0 && (
+        <Pressable
+          onPress={() => selectTier("essential")}
+          style={({ pressed }) => [
+            styles.upNextCard,
+            styles.upNextCardSoon,
+            pressed && { opacity: 0.85 },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`${unconfirmedTitle(unconfirmed.length)}. Show essential vaccines`}
+        >
+          <Text style={styles.upNextEyebrow}>WORTH CHECKING</Text>
+          <Text style={styles.upNextTitle}>{unconfirmedTitle(unconfirmed.length)}</Text>
+          <Text style={styles.upNextDetail}>{unconfirmedNames(unconfirmed)}</Text>
+          <Text style={styles.upNextDetail}>
+            If {child?.name ?? "your child"} has had them, tap each one below. If not, or
+            you&rsquo;re not sure, your paediatrician can tell you what to do next.
+          </Text>
+        </Pressable>
+      )}
 
       {nextDue && !allRecorded && (
         <Pressable
@@ -485,6 +513,13 @@ function Row({
   );
 }
 
+/** "BCG, Hepatitis B and 4 more" */
+function unconfirmedNames(items: VaccinationScheduleItem[]): string {
+  const names = Array.from(new Set(items.map((item) => item.vaccine_name)));
+  if (names.length <= 3) return names.join(", ");
+  return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+}
+
 /** The schedule's own source codes, spelled out — see
  *  supabase/migrations/20260726094000_vaccination_schedule_seed.sql. */
 function sourceLabel(source: string): string {
@@ -538,7 +573,7 @@ const styles = StyleSheet.create({
   },
   upNextEyebrow: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.2,
     color: colors.warmTaupe,
   },
@@ -554,13 +589,20 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
   },
+  upNextDetail: {
+    fontFamily: fonts.body,
+    fontSize: typeScale.bodySmall,
+    lineHeight: typeScale.bodySmall * 1.45,
+    color: colors.charcoal,
+    marginTop: spacing.xs,
+  },
   upNextMetaSoon: {
-    color: "#96703A",
+    color: "#7A5A2C",
     fontFamily: fonts.bodySemiBold,
   },
   upNextSource: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.textMuted,
     marginTop: 8,
   },
@@ -615,7 +657,7 @@ const styles = StyleSheet.create({
   },
   tierSource: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.textMuted,
     marginBottom: spacing.md,
   },
@@ -670,7 +712,7 @@ const styles = StyleSheet.create({
   },
   source: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.textMuted,
     marginTop: 6,
   },

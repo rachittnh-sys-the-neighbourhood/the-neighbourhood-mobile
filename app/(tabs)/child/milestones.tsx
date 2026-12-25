@@ -35,7 +35,7 @@ import {
   type Milestone,
   type Domain,
 } from "../../../lib/db/types";
-import { EMAIL_OTP_READY } from "../../../lib/authMode";
+import { ACCOUNT_SAVING_READY } from "../../../lib/authMode";
 import { markFirstRunComplete, markHomeCoachComplete } from "../../../lib/firstRun";
 import { hasAskedToSecure, markAskedToSecure } from "../../../lib/secureAccountPrompt";
 import { colors, fonts, radius, spacing, typeScale } from "../../../lib/theme";
@@ -207,7 +207,7 @@ export default function Milestones() {
     // on an unlinked account it currently would be. This is the one honest
     // moment to ask for an email — after the value exists, not before.
     // Only on a genuine save, only once ever, and never mid-onboarding.
-    if (EMAIL_OTP_READY && shouldBeAchieved && !wasAchieved && !accountLinked && !initialCheck) {
+    if (ACCOUNT_SAVING_READY && shouldBeAchieved && !wasAchieved && !accountLinked && !initialCheck) {
       if (!(await hasAskedToSecure())) {
         await markAskedToSecure();
         setShowSecurePrompt(true);
@@ -1367,7 +1367,7 @@ const styles = StyleSheet.create({
   },
   initialNotYetLabel: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 0.6,
     color: colors.warmTaupe,
   },
@@ -1633,13 +1633,13 @@ const styles = StyleSheet.create({
   },
   cardDomainLabel: {
     fontFamily: fonts.bodyBold,
-    fontSize: 9,
+    fontSize: 12,
     letterSpacing: 1.2,
     color: colors.warmTaupe,
   },
   cardAgeLabel: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 9,
+    fontSize: 12,
     color: colors.textMuted,
     backgroundColor: "rgba(0, 0, 0, 0.04)",
     paddingHorizontal: 6,
@@ -1676,7 +1676,7 @@ const styles = StyleSheet.create({
   },
   detailLabel: {
     fontFamily: fonts.bodyBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.1,
     textTransform: "uppercase",
     color: colors.warmTaupe,
@@ -1783,7 +1783,7 @@ const styles = StyleSheet.create({
   },
   domainGroupTitle: {
     fontFamily: fonts.bodyBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.3,
     color: colors.textMuted,
     marginBottom: spacing.xs,

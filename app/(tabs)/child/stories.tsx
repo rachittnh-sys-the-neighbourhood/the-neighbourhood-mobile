@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowEyebrow: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.2,
     color: colors.warmTaupe,
   },

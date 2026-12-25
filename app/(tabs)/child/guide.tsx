@@ -139,7 +139,7 @@ export default function ThisStage() {
         <View style={styles.divider} />
 
         <Text style={styles.sectionLabel}>GO DEEPER</Text>
-        <Text style={styles.body}>Structured courses and live workshops, for when 3 minutes isn't enough.</Text>
+        <Text style={styles.body}>Structured courses, for when 3 minutes isn't enough.</Text>
 
         <Pressable style={styles.featuredCard} onPress={() => openCourse(FEATURED_COURSE)}>
           <Text style={styles.featuredLabel}>START HERE</Text>

@@ -294,17 +294,6 @@ export function ActivityExpandedCard({
         <Text style={styles.blockLabel}>WHAT YOU&rsquo;LL NEED</Text>
         <Text style={styles.needPrimary}>{activity.materials}</Text>
         {kitItem && <Text style={styles.needAlt}>{kitItem.household}</Text>}
-        {kitItem && (
-          <Pressable
-            onPress={() => router.push("/child/kit")}
-            hitSlop={6}
-            style={({ pressed }) => pressed && { opacity: 0.55 }}
-          >
-            <Text style={styles.kitNote}>
-              We also make one: {kitItem.name.toLowerCase()} ›
-            </Text>
-          </Pressable>
-        )}
       </View>
 
       {/* One specific story, not the whole library — see
@@ -618,11 +607,6 @@ const styles = StyleSheet.create({
     ...type.body,
     color: colors.textMuted,
     marginTop: 2,
-  },
-  kitNote: {
-    ...type.meta,
-    color: colors.warmTaupe,
-    marginTop: spacing.sm,
   },
   storyLinkBlock: {
     flexDirection: "row",

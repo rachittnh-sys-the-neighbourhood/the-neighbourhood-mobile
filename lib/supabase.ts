@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
 import { AppState, Platform } from "react-native";
 import { isStandalonePWA } from "./platform";
+import { refreshSafeFetch } from "./refreshSafeFetch";
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
@@ -66,6 +67,7 @@ export const landedFromAuthRedirectNotStandalone: boolean = (() => {
 // architecture. AsyncStorage persists the session across app restarts;
 // autoRefreshToken keeps it alive while the app is foregrounded.
 export const supabase = createClient(supabaseUrl ?? "", supabaseAnonKey ?? "", {
+  global: { fetch: refreshSafeFetch },
   auth: {
     storage: AsyncStorage,
     autoRefreshToken: true,

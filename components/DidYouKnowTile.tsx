@@ -50,6 +50,8 @@ export function DidYouKnowTile({
   ageMonths,
   role,
   childId,
+  today,
+  joinedAt,
 }: {
   ageMonths: number;
   role: "mother" | "father" | "prefer_not_to_say";
@@ -57,6 +59,10 @@ export function DidYouKnowTile({
    *  pickFactIndex) -- without this, every family with a similarly-aged
    *  child would see the literal identical fact on the same date. */
   childId: string;
+  /** Local date; changes at midnight so the card rotates in an open app. */
+  today: string;
+  /** When the family was created — see dyk.welcomingFacts. */
+  joinedAt: string;
 }) {
   const [pool, setPool] = useState<DidYouKnowFact[] | null>(null);
   const [showSource, setShowSource] = useState(false);
@@ -85,8 +91,9 @@ export function DidYouKnowTile({
   // for every family with a similarly-aged child.
   const fact = useMemo(() => {
     if (!pool || pool.length === 0) return null;
-    return pool[dyk.pickFactIndex(pool.length, dyk.hashString(childId))];
-  }, [pool, childId]);
+    const eligible = dyk.welcomingFacts(pool, joinedAt);
+    return eligible[dyk.pickFactIndex(eligible.length, dyk.hashString(childId))];
+  }, [pool, childId, joinedAt, today]);
 
   if (!fact) return null;
 

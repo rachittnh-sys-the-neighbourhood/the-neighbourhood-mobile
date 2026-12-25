@@ -225,6 +225,9 @@ export function SelectableCard({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={`${title}. ${gloss}`}
       style={[styles.card, selected && styles.cardSelected]}
     >
       <View style={styles.cardHeader}>
@@ -316,8 +319,8 @@ const styles = StyleSheet.create({
   },
   arcWrap: {
     position: "absolute",
-    top: 0,
-    right: 0,
+    top: spacing.sm,
+    right: spacing.lg,
     zIndex: 10,
   },
   prompt: {

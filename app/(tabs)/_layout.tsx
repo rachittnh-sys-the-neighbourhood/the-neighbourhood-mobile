@@ -74,6 +74,9 @@ export default function TabsLayout() {
         // size in the app.
         tabBarLabelStyle: {
           ...type.eyebrow,
+          // Five tabs share the width: at 12px "Community" is cut off.
+          fontSize: 11,
+          lineHeight: 14,
           letterSpacing: 0.2,
           textTransform: "none",
         },

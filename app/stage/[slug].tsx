@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   },
   takeawayLabel: {
     fontFamily: fonts.bodyBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 1.1,
     color: colors.warmTaupe,
     marginBottom: 4,

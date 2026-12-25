@@ -5,8 +5,10 @@
  * never needed a "success" state and the PRD specifically calls for one
  * that isn't the taupe/clay pairing already used for CTAs.
  */
+// Text colours here hold 4.5:1 on every surface they sit on, including the
+// tinted cards. Check that before lightening any of them.
 export const colors = {
-  warmTaupe: "#89745B", // primary brand color
+  warmTaupe: "#736047", // primary brand color
   softSand: "#C9A58E", // secondary accents
   cream: "#F3EEE7", // backgrounds
   charcoal: "#2C2C2C", // text and headings
@@ -16,7 +18,7 @@ export const colors = {
   // the active tab bar icon: the one thing on a screen that should read as
   // unmistakably actionable, the way Nurche/Nestology use a solid dark
   // green for their main buttons and badges.
-  sageDark: "#71846D",
+  sageDark: "#566852",
   // A lighter tint of `sage` — for a whole-tile background (Home's Did
   // You Know tile) where full-strength sage reads too heavy as a large
   // area rather than an accent. The actual fact content then sits on a
@@ -38,7 +40,7 @@ export const colors = {
 
   // Derived, not in the PRD table, but needed for real UI: muted text,
   // borders, and error state (kept desaturated so it never reads alarming).
-  textMuted: "#706A62",
+  textMuted: "#67615A",
   border: "rgba(96, 79, 60, 0.14)",
   error: "#B4553F",
 } as const;
@@ -88,10 +90,10 @@ export const palettes: Record<Mode, Palette> = {
     surface: "#FFFDFC",
     surfaceAlt: "rgba(137, 116, 91, 0.07)",
     surfaceAltStrong: "rgba(137, 116, 91, 0.18)",
-    primary: "#89745B",
+    primary: "#736047",
     secondary: "#C9A58E",
     text: "#2C2C2C",
-    textMuted: "#706A62",
+    textMuted: "#67615A",
     border: "rgba(96, 79, 60, 0.14)",
     positive: "#A8B5A4",
     attention: "#B4553F",
@@ -102,11 +104,11 @@ export const palettes: Record<Mode, Palette> = {
     surface: "#FBFDFB",
     surfaceAlt: "rgba(94, 115, 96, 0.07)",
     surfaceAltStrong: "rgba(94, 115, 96, 0.18)",
-    primary: "#5E7360",
+    primary: "#56695A",
     secondary: "#9DB0A0",
     // Cooled a touch, never blue-black.
     text: "#242A26",
-    textMuted: "#646E66",
+    textMuted: "#5C665E",
     border: "rgba(60, 80, 62, 0.13)",
     positive: "#7C9A80",
     attention: "#A86552",
@@ -146,8 +148,8 @@ export const typeScale = {
   h2: 20,
   h3: 17,
   body: 15,
-  bodySmall: 13,
-  caption: 11,
+  bodySmall: 14,
+  caption: 12,
 } as const;
 
 /**
@@ -178,19 +180,19 @@ export const type = {
   /** The deck beneath a display or title — the missing middle step. */
   lead: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22 },
   /** Paragraphs and card descriptions. */
-  body: { fontFamily: fonts.body, fontSize: 13, lineHeight: 20 },
+  body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 21 },
   /** Row titles, buttons, links — anything actionable or scannable. */
-  label: { fontFamily: fonts.bodySemiBold, fontSize: 13, lineHeight: 18 },
+  label: { fontFamily: fonts.bodySemiBold, fontSize: 14, lineHeight: 19 },
   /** The single uppercase eyebrow. Section labels and card kickers alike. */
   eyebrow: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 16,
     letterSpacing: 1.4,
     textTransform: "uppercase",
   },
   /** Metadata and fine print. Never body copy. */
-  meta: { fontFamily: fonts.body, fontSize: 11, lineHeight: 16 },
+  meta: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17 },
 } as const;
 
 /**
@@ -226,11 +228,11 @@ export const homeType = {
    *  actionable" -- it doesn't also need to be heavier than bodyText, or
    *  a secondary link ends up competing with the card's actual content
    *  instead of sitting quietly beneath it. */
-  action: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  action: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   /** Metadata, duration, disclaimers, safety copy. */
   meta: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   // No `eyebrow` role here -- `type.eyebrow` is the one eyebrow spec for
-  // the whole app (11px SemiBold, 1.4px tracking, uppercase). This scale
+  // the whole app (12px SemiBold, 1.4px tracking, uppercase). This scale
   // used to carry its own sentence-case Medium variant, which meant the
   // same conceptual role (a small label above a title) rendered two
   // different ways depending which screen you were on. Every former

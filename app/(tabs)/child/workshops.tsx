@@ -33,9 +33,9 @@ export default function Workshops() {
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <Text style={styles.eyebrow}>WORKSHOPS</Text>
         <Text style={styles.title}>Live sessions, worth clearing time for.</Text>
-        <Text style={styles.body}>
-          Hosted by real practitioners. Join online or in person, whichever suits.
-        </Text>
+        {workshops.length > 0 && (
+          <Text style={styles.body}>Join online or in person, whichever suits.</Text>
+        )}
 
         <View style={styles.list}>
           {workshops.length === 0 && (

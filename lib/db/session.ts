@@ -110,9 +110,19 @@ export async function confirmEmailLink(email: string, token: string): Promise<vo
  * sheet — that is the normal "changed my mind" path, not a failure.
  */
 export async function signInWithApple(): Promise<void> {
+  const apple = await requestAppleToken("session.signInWithApple");
+  if (!apple) return;
+  const { error } = await supabase.auth.signInWithIdToken({ provider: "apple", ...apple });
+  if (error) throw new DbError("session.signInWithApple", error);
+}
+
+/** Shows Apple's sheet. Null means the parent cancelled. */
+async function requestAppleToken(
+  operation: string
+): Promise<{ token: string; nonce: string } | null> {
   if (Platform.OS !== "ios") {
     throw new DbError(
-      "session.signInWithApple",
+      operation,
       new Error("Sign in with Apple is only available on iOS.")
     );
   }
@@ -135,24 +145,19 @@ export async function signInWithApple(): Promise<void> {
   } catch (err) {
     // Apple's own code for "the parent tapped Cancel" — not an error.
     if (err instanceof Error && "code" in err && err.code === "ERR_REQUEST_CANCELED") {
-      return;
+      return null;
     }
-    throw new DbError("session.signInWithApple", err instanceof Error ? err : new Error(String(err)));
+    throw new DbError(operation, err instanceof Error ? err : new Error(String(err)));
   }
 
   if (!credential.identityToken) {
     throw new DbError(
-      "session.signInWithApple",
+      operation,
       new Error("Apple did not return an identity token.")
     );
   }
 
-  const { error } = await supabase.auth.signInWithIdToken({
-    provider: "apple",
-    token: credential.identityToken,
-    nonce: rawNonce,
-  });
-  if (error) throw new DbError("session.signInWithApple", error);
+  return { token: credential.identityToken, nonce: rawNonce };
 }
 
 /**
@@ -209,26 +214,98 @@ export async function signInWithGoogle(): Promise<void> {
     throw new DbError("session.signInWithGoogle", new Error("No Google auth URL returned."));
   }
 
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  await completeBrowserAuth("session.signInWithGoogle", data.url, redirectTo);
+}
+
+/** Opens a provider's page in the system browser and adopts the session it
+ *  returns. False means the parent backed out. Native only. */
+async function completeBrowserAuth(
+  operation: string,
+  url: string,
+  redirectTo: string
+): Promise<boolean> {
+  const result = await WebBrowser.openAuthSessionAsync(url, redirectTo);
   if (result.type !== "success" || !("url" in result)) {
-    return; // cancel / dismiss. The parent backed out, not an error
+    return false; // cancel / dismiss. The parent backed out, not an error
   }
 
   // Supabase appends the session as a URL fragment, not a query string
   // (#access_token=...&refresh_token=...) — swap the delimiter so the
   // standard URL/URLSearchParams parser can read it.
   const parsed = new URL(result.url.replace("#", "?"));
+  const failure = parsed.searchParams.get("error_description") ?? parsed.searchParams.get("error");
+  if (failure) throw new DbError(operation, new Error(failure));
   const access_token = parsed.searchParams.get("access_token");
   const refresh_token = parsed.searchParams.get("refresh_token");
   if (!access_token || !refresh_token) {
-    throw new DbError(
-      "session.signInWithGoogle",
-      new Error("Google sign-in completed but returned no session.")
-    );
+    throw new DbError(operation, new Error("Google completed but returned no session."));
   }
 
-  const { error: sessionError } = await supabase.auth.setSession({ access_token, refresh_token });
-  if (sessionError) throw new DbError("session.signInWithGoogle", sessionError);
+  const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+  if (error) throw new DbError(operation, error);
+  return true;
+}
+
+/** Plain words for a failed attempt to attach a sign-in. */
+export function linkErrorMessage(raw: string): string {
+  const message = raw.toLowerCase();
+  if (message.includes("already linked") || message.includes("already_exists")) {
+    return "That account is already attached to another family. Try a different one.";
+  }
+  if (message.includes("access_denied") || message.includes("denied") || message.includes("cancel")) {
+    return "That was cancelled. Nothing has changed.";
+  }
+  return "We couldn't save your family just now. Nothing has been lost, so please try again.";
+}
+
+/**
+ * Attach Google to the account currently signed in.
+ *
+ * Linking, NOT signing in: signInWithGoogle would switch this device to a
+ * different, empty account and strand the anonymous family. linkIdentity
+ * keeps the same user id, so every row stays where it is.
+ *
+ * Resolves true when linked, false when the parent backed out. On web the
+ * page navigates away and the result arrives with the next load.
+ */
+export async function linkGoogle(): Promise<boolean> {
+  const operation = "session.linkGoogle";
+  if (Platform.OS === "web") {
+    const { error } = await supabase.auth.linkIdentity({
+      provider: "google",
+      options: { redirectTo: window.location.origin + "/" },
+    });
+    if (error) throw new DbError(operation, error);
+    return false;
+  }
+  const redirectTo = Linking.createURL("auth-callback");
+  const { data, error } = await supabase.auth.linkIdentity({
+    provider: "google",
+    options: { redirectTo, skipBrowserRedirect: true },
+  });
+  if (error) throw new DbError(operation, error);
+  if (!data.url) throw new DbError(operation, new Error("No Google auth URL returned."));
+  return completeBrowserAuth(operation, data.url, redirectTo);
+}
+
+/** Attach Apple to the account currently signed in. iOS only. */
+export async function linkApple(): Promise<boolean> {
+  const apple = await requestAppleToken("session.linkApple");
+  if (!apple) return false;
+  const { error } = await supabase.auth.linkIdentity({ provider: "apple", ...apple });
+  if (error) throw new DbError("session.linkApple", error);
+  return true;
+}
+
+/**
+ * Permanently deletes the signed-in account and every row that belongs to
+ * it — see supabase/migrations/20261222090000_delete_own_account.sql.
+ * Throws if the server didn't confirm; callers must not clear anything
+ * locally until this resolves.
+ */
+export async function deleteOwnAccount(): Promise<void> {
+  const { error } = await supabase.rpc("delete_own_account");
+  if (error) throw new DbError("session.deleteOwnAccount", error);
 }
 
 /**

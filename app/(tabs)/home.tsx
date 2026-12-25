@@ -50,6 +50,13 @@ import { useGuidedTourStep } from "../../lib/useGuidedTourStep";
 import { useStuckWatchdog } from "../../lib/useStuckWatchdog";
 import { useTodaysPlan } from "../../lib/useTodaysPlan";
 import { colors, homeType, radius, spacing, type } from "../../lib/theme";
+import { useToday } from "../../lib/useToday";
+import {
+  ageInDays,
+  unconfirmedTitle,
+  vaccineStatus,
+  type VaccineStatus,
+} from "../../lib/vaccineStatus";
 
 function greetingWord(hour: number): string {
   if (hour < 5) return "Good night";
@@ -59,7 +66,7 @@ function greetingWord(hour: number): string {
 }
 
 function todayLabel(): string {
-  return new Date().toLocaleDateString("en-US", {
+  return new Date().toLocaleDateString("en-IN", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -100,7 +107,10 @@ export default function Home() {
   const [childPickerOpen, setChildPickerOpen] = useState(false);
   const [coachStep, setCoachStep] = useState(0);
   const [showTourDone, setShowTourDone] = useState(params.tourComplete === "1");
-  const [nextVaccination, setNextVaccination] = useState<VaccinationScheduleItem | null>(null);
+  const [vaccines, setVaccines] = useState<VaccineStatus<VaccinationScheduleItem>>({
+    unconfirmed: [],
+    upcoming: null,
+  });
   const [nextMilestone, setNextMilestone] = useState<Milestone | null>(null);
   // "You've reached a new stage — N things to check for" -- see
   // useEffect below and lib/firstRun.ts's milestone-stage-nudge helpers.
@@ -120,6 +130,7 @@ export default function Home() {
   const recoveryChild = youngestChild(kids.length > 0 ? kids : child ? [child] : []);
   // See guide.tsx: only the focused screen on matching route with step 0 may show a tour dialog.
   const isFocused = useScreenFocus();
+  const today = useToday();
   const isHomeRoute = pathname === "/home" || pathname === "/";
   const wantsGuidedTour =
     params.guidedTour === "1" && (params.step === "0" || !params.step) && isFocused && isHomeRoute;
@@ -163,7 +174,10 @@ export default function Home() {
 
   useEffect(() => {
     let alive = true;
-    if (!child || guidedTour || params.guidedTour === "1") return;
+    // The tour covers the same ground, so seeing it retires this for good —
+    // the two used to run back to back on a parent's first day.
+    if (guidedTour) void markHomeCoachComplete().catch(() => {});
+    if (!child || !isFocused || guidedTour || params.guidedTour === "1") return;
     hasCompletedHomeCoach()
       .then((complete) => {
         if (!alive || complete) return;
@@ -175,7 +189,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [child, guidedTour, params.guidedTour]);
+  }, [child, guidedTour, isFocused, params.guidedTour]);
 
   useEffect(() => {
     if (params.tourComplete !== "1") return;
@@ -185,28 +199,25 @@ export default function Home() {
   }, [params.tourComplete]);
 
   useEffect(() => {
-    if (!recoveryChild) return;
+    // Re-read on focus: this tab stays mounted, so a dose marked on the
+    // Vaccinations screen would otherwise still be asked about here.
+    if (!recoveryChild || !isFocused) return;
     let alive = true;
-    const ageDays = Math.floor(
-      (Date.now() - new Date(`${recoveryChild.date_of_birth}T00:00:00`).getTime()) / 86_400_000
-    );
+    const ageDays = ageInDays(recoveryChild.date_of_birth);
     Promise.all([growth.getVaccinationSchedule(), growth.getAdministeredVaccinations(recoveryChild.id)])
       .then(([schedule, recorded]) => {
         if (!alive) return;
         const recordedIds = new Set(recorded.map((item) => item.vaccination_id));
-        const remaining = schedule.filter((item) => !recordedIds.has(item.id));
-        setNextVaccination(
-          remaining.find((item) => item.age_days >= ageDays) ?? remaining[0] ?? null
-        );
+        setVaccines(vaccineStatus(schedule, recordedIds, ageDays));
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [recoveryChild]);
+  }, [recoveryChild, isFocused, today]);
 
   useEffect(() => {
-    if (!recoveryChild) return;
+    if (!recoveryChild || !isFocused) return;
     let alive = true;
     // Corrected, not chronological: which discoveries are "current" is a
     // developmental question. See lib/childAge.ts developmentalAge.
@@ -233,7 +244,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [recoveryChild]);
+  }, [recoveryChild, isFocused, today]);
 
   // "New stage, new things to check for" -- separate from nextMilestone
   // above (that's a quiet daily "watch for" rotation; this is an
@@ -249,6 +260,12 @@ export default function Home() {
     lastNudgedMilestoneStage(recoveryChild.id)
       .then(async (lastStage) => {
         if (!alive || lastStage === currentStage) return;
+        // No stage stored means the family has just arrived, not that the
+        // child has just changed stage. Note where they are and stay quiet.
+        if (lastStage === null) {
+          await markMilestoneStageNudged(recoveryChild.id, currentStage);
+          return;
+        }
         const [dueWindow, achieved] = await Promise.all([
           growth.getMilestonesForAge(ageMonths, 6),
           growth.getAchievedMilestones(recoveryChild.id),
@@ -348,18 +365,34 @@ export default function Home() {
   // child is active in the pager — a toddler sibling's schedule shouldn't
   // eclipse a newborn's next shot, and a settled newborn shouldn't hide an
   // older sibling's upcoming one either.
-  const ageDays = recoveryChild
-    ? Math.floor((Date.now() - new Date(`${recoveryChild.date_of_birth}T00:00:00`).getTime()) / 86_400_000)
-    : 0;
+  const ageDays = recoveryChild ? ageInDays(recoveryChild.date_of_birth) : 0;
   const vaccinationDueSoon =
-    nextVaccination && nextVaccination.age_days - ageDays <= 60 ? nextVaccination : null;
-  const reminder = vaccinationDueSoon
-    ? {
-        title: vaccinationTitle(vaccinationDueSoon),
-        body: `Due around ${vaccinationDueSoon.age_label}, worth booking ahead.`,
-        onPress: () => router.push("/child/vaccinations"),
-      }
-    : null;
+    vaccines.upcoming && vaccines.upcoming.age_days - ageDays <= 60 ? vaccines.upcoming : null;
+  const openVaccinations = () => {
+    // That screen shows the active child, which isn't always the youngest.
+    if (recoveryChild && recoveryChild.id !== child.id) setActiveChild(recoveryChild.id);
+    router.push("/child/vaccinations");
+  };
+  // Earlier doses that aren't marked come before the next one: they are
+  // either already done (a tap clears them) or genuinely worth a call.
+  const reminder =
+    recoveryChild && vaccines.unconfirmed.length > 0
+      ? {
+          title: unconfirmedTitle(vaccines.unconfirmed.length),
+          body:
+            `If ${recoveryChild.name} has had them, mark them here. Not sure? Your paediatrician can check.` +
+            (vaccinationDueSoon
+              ? ` Next up: ${vaccinationDueSoon.vaccine_name}, around ${vaccinationDueSoon.age_label}.`
+              : ""),
+          onPress: openVaccinations,
+        }
+      : vaccinationDueSoon
+        ? {
+            title: vaccinationTitle(vaccinationDueSoon),
+            body: `Due around ${vaccinationDueSoon.age_label}, worth booking ahead.`,
+            onPress: openVaccinations,
+          }
+        : null;
 
   // "For you" reuses the exact gating You's own hub uses — physical
   // recovery only for a mother within the postpartum window, "For dads"
@@ -497,6 +530,8 @@ export default function Home() {
               ageMonths={recoveryAgeMonths}
               role={careProfile.role}
               childId={recoveryChild ? recoveryChild.id : child.id}
+              today={today}
+              joinedAt={(recoveryChild ?? child).created_at}
             />
           </View>
 
@@ -576,8 +611,8 @@ export default function Home() {
               <SectionLabel accent={colors.softSand}>New stage</SectionLabel>
               <DiscoveryRow
                 eyebrow={milestoneStageNudge.stage}
-                title={`${milestoneStageNudge.count} ${milestoneStageNudge.count === 1 ? "thing" : "things"} to check for`}
-                body="A few milestones from this stage haven't been marked yet."
+                title="Seen anything new lately?"
+                body={`There ${milestoneStageNudge.count === 1 ? "is 1 discovery" : `are ${milestoneStageNudge.count} discoveries`} you might like to look back on. Every child gets there in their own time.`}
                 onPress={() => router.push("/child/milestones")}
               />
             </>

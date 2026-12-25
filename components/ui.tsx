@@ -117,7 +117,12 @@ export function PrimaryButton({
 
 export function GhostButton({ title, onPress }: { title: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} hitSlop={8} style={({ pressed }) => pressed && { opacity: 0.6 }}>
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      style={({ pressed }) => pressed && { opacity: 0.6 }}
+    >
       <Text style={styles.ghostButtonText}>{title}</Text>
     </Pressable>
   );

@@ -30,7 +30,8 @@ import { useStuckWatchdog } from "../lib/useStuckWatchdog";
  */
 export default function Index() {
   const router = useRouter();
-  const { session, loading, familyLoading, child, profile, connectionError } = useAuth();
+  const { session, loading, familyLoading, child, profile, connectionError, authCallbackError, accountLinked } =
+    useAuth();
   const [firstRunChecked, setFirstRunChecked] = useState(false);
   const [firstRunComplete, setFirstRunComplete] = useState(false);
   // Only ever true once per real page load (landedFromAuthRedirectNotStandalone
@@ -121,6 +122,10 @@ export default function Index() {
   if (session && connectionError) return <Redirect href="/connection-error" />;
 
   if (!child) return <Redirect href="/welcome" />;
+
+  // A failed attempt to attach Google comes back as an error on this load.
+  // Without this the parent would land on Home believing it had worked.
+  if (session && authCallbackError && !accountLinked) return <Redirect href="/secure-account" />;
 
   if (!firstRunComplete) return <Redirect href="/onboarding/first-run" />;
 

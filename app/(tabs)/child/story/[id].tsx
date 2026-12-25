@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
   },
   blockLabel: {
     fontFamily: fonts.bodySemiBold,
-    fontSize: 11,
+    fontSize: 12,
     letterSpacing: 1.2,
     color: colors.warmTaupe,
     marginBottom: spacing.xs,

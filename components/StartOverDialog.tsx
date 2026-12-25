@@ -1,61 +1,117 @@
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { colors, fonts, radius, spacing, typeScale } from "../lib/theme";
 
 /**
- * The confirmation for "Start over on this device" — a real Modal rather
- * than Alert.alert, because react-native-web's Alert.alert is a no-op
- * (see node_modules/react-native-web/dist/exports/Alert): on the web build
- * the button would call it and nothing would ever happen. This works the
- * same on native and web.
+ * The confirmation for permanently deleting a family — a real Modal rather
+ * than Alert.alert, because react-native-web's Alert.alert is a no-op.
+ *
+ * One dialog for both cases because the server does the same thing in
+ * each; only the wording and the "keep it safe" way out differ. It closes
+ * only once the server has confirmed, so it can never claim data is gone
+ * when it isn't.
  */
 export function StartOverDialog({
   visible,
   childName,
+  accountLinked,
   onCancel,
   onKeepSafe,
-  onErase,
+  onDelete,
 }: {
   visible: boolean;
   childName: string;
+  accountLinked: boolean;
   onCancel: () => void;
-  onKeepSafe: () => void;
-  onErase: () => void;
+  /** Omit when there is no working way to save the family. */
+  onKeepSafe?: () => void;
+  onDelete: () => Promise<void>;
 }) {
+  const [deleting, setDeleting] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (visible) setFailed(false);
+  }, [visible]);
+
+  const cancel = () => {
+    if (!deleting) onCancel();
+  };
+
+  const remove = async () => {
+    setDeleting(true);
+    setFailed(false);
+    try {
+      await onDelete();
+    } catch {
+      setFailed(true);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.veil} onPress={onCancel}>
-        <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>Start over?</Text>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancel}>
+      <View style={styles.veil}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={cancel}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
+        <View style={styles.card}>
+          <Text style={styles.title} accessibilityRole="header">
+            {accountLinked ? "Delete your account?" : "Delete everything and start over?"}
+          </Text>
           <Text style={styles.body}>
-            This erases {childName}&rsquo;s milestones, vaccination records and plans from this
-            phone. Because no email is attached, there&rsquo;s no way to get them back.
+            This permanently deletes {childName}&rsquo;s milestones, vaccination records and plans,
+            your own profile, your conversations with Ask, and anything you&rsquo;ve posted in
+            Community along with its replies. It can&rsquo;t be undone.
           </Text>
 
-          <Pressable
-            onPress={onKeepSafe}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.primaryButtonText}>Keep it safe instead</Text>
-          </Pressable>
+          {failed && (
+            <Text style={styles.error} accessibilityLiveRegion="polite">
+              We couldn&rsquo;t delete it just now, and nothing has been removed. Check your
+              connection and try again.
+            </Text>
+          )}
+
+          {onKeepSafe && (
+            <Pressable
+              onPress={onKeepSafe}
+              disabled={deleting}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.primaryButtonText}>Keep it safe instead</Text>
+            </Pressable>
+          )}
 
           <Pressable
-            onPress={onErase}
+            onPress={() => void remove()}
+            disabled={deleting}
             style={({ pressed }) => [styles.eraseButton, pressed && styles.pressed]}
             accessibilityRole="button"
+            accessibilityLabel="Delete permanently"
+            accessibilityState={{ busy: deleting, disabled: deleting }}
           >
-            <Text style={styles.eraseButtonText}>Erase</Text>
+            {deleting ? (
+              <ActivityIndicator color={colors.error} />
+            ) : (
+              <Text style={styles.eraseButtonText}>Delete permanently</Text>
+            )}
           </Pressable>
 
           <Pressable
-            onPress={onCancel}
+            onPress={cancel}
+            disabled={deleting}
             style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
             accessibilityRole="button"
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>
           </Pressable>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -87,6 +143,13 @@ const styles = StyleSheet.create({
     lineHeight: typeScale.bodySmall * 1.5,
     color: colors.textMuted,
     marginBottom: spacing.lg,
+  },
+  error: {
+    fontFamily: fonts.bodyMedium,
+    fontSize: typeScale.bodySmall,
+    lineHeight: typeScale.bodySmall * 1.5,
+    color: colors.error,
+    marginBottom: spacing.md,
   },
   primaryButton: {
     paddingVertical: spacing.sm + 4,
