@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { LogoMark } from "../components/Logo";
 import { PrimaryButton } from "../components/ui";
 import { useAuth } from "../lib/AuthProvider";
+import { myApplication, rememberedInvite } from "../lib/db/experts";
 import { hasCompletedFirstRun } from "../lib/firstRun";
 import { reloadApp } from "../lib/reload";
 import { landedFromAuthRedirectNotStandalone } from "../lib/supabase";
@@ -37,13 +38,33 @@ export default function Index() {
   // Only ever true once per real page load (landedFromAuthRedirectNotStandalone
   // is computed once at module load, not per-render) — see lib/supabase.ts.
   const [standaloneNoticeDismissed, setStandaloneNoticeDismissed] = useState(false);
-  const isLoadingGate = loading || (session && familyLoading) || (child && !firstRunChecked);
+  // Someone who signed in from an expert invite belongs on that page, not in
+  // onboarding. On the web, Google sends them back here rather than there.
+  const [expertRoute, setExpertRoute] = useState<boolean | null>(null);
+  const isLoadingGate =
+    loading ||
+    (session && familyLoading) ||
+    (child && !firstRunChecked) ||
+    (session && accountLinked && expertRoute === null);
   // The very first thing this app does is `supabase.auth.getSession()` —
   // if a stored session's refresh token hangs the client instead of
   // resolving or rejecting (see lib/useStuckWatchdog.ts), `loading` never
   // flips false and every visitor lands on a spinner forever, before
   // they've even reached onboarding.
   const stuck = useStuckWatchdog(Boolean(isLoadingGate));
+
+  useEffect(() => {
+    if (loading || familyLoading || !session || !accountLinked) return;
+    let alive = true;
+    void (async () => {
+      const invited = Boolean(await rememberedInvite());
+      const applied = !invited && !child && Boolean(await myApplication().catch(() => null));
+      if (alive) setExpertRoute(invited || applied);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [loading, familyLoading, session, accountLinked, child]);
 
   useEffect(() => {
     let alive = true;
@@ -120,6 +141,8 @@ export default function Index() {
 
   // Only meaningful when a session exists — it's set by the server fetch.
   if (session && connectionError) return <Redirect href="/connection-error" />;
+
+  if (session && expertRoute) return <Redirect href="/expert" />;
 
   if (!child) return <Redirect href="/welcome" />;
 

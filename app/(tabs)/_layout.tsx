@@ -1,7 +1,10 @@
 import { Tabs, useRouter } from "expo-router";
+import { View } from "react-native";
+import { GhostButton } from "../../components/ui";
 import { AvatarButton } from "../../components/AvatarButton";
 import { HeaderTitleWithMark, LogoLockup } from "../../components/Logo";
 import { AskTabIcon, ChildIcon, CommunityIcon, HomeIcon, YouIcon } from "../../components/TabIcons";
+import { useAuth } from "../../lib/AuthProvider";
 import { useMode } from "../../lib/ModeProvider";
 import { colors, spacing, type } from "../../lib/theme";
 
@@ -40,6 +43,11 @@ export default function TabsLayout() {
   // lib/ModeProvider.tsx).
   const { palette, isParent } = useMode();
 
+  // An expert has no child here, so the family tabs would have nothing to
+  // show. They get Community and a way back to their own page.
+  const { loading, familyLoading, session, child, connectionError } = useAuth();
+  const expertOnly = !loading && !familyLoading && !!session && !child && !connectionError;
+
   return (
     <Tabs
       screenOptions={{
@@ -50,7 +58,14 @@ export default function TabsLayout() {
           ...type.title,
           color: colors.charcoal,
         },
-        headerRight: () => <AvatarButton />,
+        headerRight: () =>
+          expertOnly ? (
+            <View style={{ paddingRight: spacing.lg }}>
+              <GhostButton title="My status" onPress={() => router.push("/expert")} />
+            </View>
+          ) : (
+            <AvatarButton />
+          ),
         // In You/Care, the active icon matches the parent palette's own
         // primary so it doesn't clash with the greener bar background;
         // everywhere else it's the app's dark-sage "pop" accent (see
@@ -68,6 +83,7 @@ export default function TabsLayout() {
           paddingTop: 2,
           paddingBottom: spacing.xs,
           height: 58,
+          display: expertOnly ? "none" : "flex",
         },
         // On the scale, and SemiBold rather than Medium — the tab bar was
         // the last place Medium survived, and 10px sat below every other

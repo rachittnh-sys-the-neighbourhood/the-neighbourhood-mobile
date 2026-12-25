@@ -17,7 +17,8 @@ import { useAuth } from "../../lib/AuthProvider";
 import { computeAge } from "../../lib/childAge";
 import { EXAMPLE_NOTE } from "../../lib/communityExamples";
 import * as communityDb from "../../lib/db/community";
-import { Discussion, Reply, TOPIC_LABEL } from "../../lib/db/communityTypes";
+import { Discussion, ExpertReply, Reply, TOPIC_LABEL } from "../../lib/db/communityTypes";
+import { NOT_A_PARENT, replyAuthorLabel } from "../../lib/expertRules";
 import { currentUserId } from "../../lib/db/session";
 import { colors, fonts, radius, spacing, typeScale } from "../../lib/theme";
 
@@ -32,6 +33,8 @@ export default function DiscussionDetail() {
 
   const [discussion, setDiscussion] = useState<Discussion | null>(null);
   const [replies, setReplies] = useState<Reply[]>([]);
+  const [experts, setExperts] = useState<ExpertReply[]>([]);
+  const [explained, setExplained] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -50,6 +53,7 @@ export default function DiscussionDetail() {
       if (res) {
         setDiscussion(res.discussion);
         setReplies(res.replies);
+        setExperts(res.experts);
       }
     } finally {
       setLoading(false);
@@ -66,15 +70,20 @@ export default function DiscussionDetail() {
     setSubmitting(true);
     try {
       const parentInitial = parentName?.trim()?.[0]?.toUpperCase() ?? "P";
-      const newReply = await communityDb.addReply({
+      await communityDb.addReply({
         discussionId: discussion.id,
         body: text,
         parentInitial,
-        childAgeMonths: ageMonths,
+        childAgeMonths: child ? ageMonths : NOT_A_PARENT,
       });
-      setReplies((prev) => [...prev, newReply]);
-      setDiscussion((prev) => (prev ? { ...prev, reply_count: prev.reply_count + 1 } : null));
       setReplyText("");
+      // Read it back so an expert's reply lands with their badge.
+      const res = await communityDb.getDiscussionById(discussion.id);
+      if (res) {
+        setDiscussion(res.discussion);
+        setReplies(res.replies);
+        setExperts(res.experts);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -192,34 +201,41 @@ export default function DiscussionDetail() {
 
           {discussion.is_example && discussion.expert_reply && (
             <View style={styles.expertCard}>
-              <Text style={styles.expertName}>Sample response</Text>
+              <Text style={[styles.expertName, { marginBottom: spacing.xs }]}>Sample response</Text>
               <Text style={styles.expertBody}>{discussion.expert_reply.body}</Text>
             </View>
           )}
 
-          {/* Expert answer card, if present. The "verified" badge is only
-              ever shown for a genuinely verified professional — see
-              ExpertReply.is_verified in lib/db/communityTypes.ts. */}
-          {!discussion.is_example && discussion.expert_reply && (
-            <View style={styles.expertCard}>
-              <View style={styles.expertTopRow}>
-                <View style={styles.expertBadgeRow}>
+          {/* Only people we have approved, looked up fresh each time. */}
+          {!discussion.is_example &&
+            experts.map((expert) => (
+              <View key={expert.id} style={styles.expertCard}>
+                <Text style={styles.expertName}>{expert.expert_name}</Text>
+                <Text style={styles.expertTitle}>{expert.credential}</Text>
+                <Pressable
+                  onPress={() => setExplained((id) => (id === expert.id ? null : expert.id))}
+                  style={styles.expertBadgeRow}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: explained === expert.id }}
+                >
                   <VerifiedDoctorIcon />
-                  <Text style={styles.expertBadgeText}>
-                    {discussion.expert_reply.is_verified
-                      ? "VERIFIED EXPERT RESPONSE"
-                      : "EXPERT RESPONSE"}
+                  <Text style={styles.expertBadgeText}>Registration checked by The Neighbourhood</Text>
+                </Pressable>
+                {explained === expert.id && (
+                  <Text style={styles.expertExplained}>
+                    {expert.checked_at
+                      ? `In ${new Date(expert.checked_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })} we `
+                      : "We "}
+                    found {expert.expert_name} on their medical council&rsquo;s register and spoke
+                    to them directly. This is general guidance and doesn&rsquo;t replace seeing
+                    your own paediatrician.
                   </Text>
-                </View>
+                )}
+                <Text style={styles.expertBody}>{expert.body}</Text>
+                <Text style={styles.expertTime}>{expert.created_at}</Text>
               </View>
-
-              <Text style={styles.expertName}>{discussion.expert_reply.expert_name}</Text>
-              <Text style={styles.expertTitle}>{discussion.expert_reply.credential}</Text>
-
-              <Text style={styles.expertBody}>{discussion.expert_reply.body}</Text>
-              <Text style={styles.expertTime}>{discussion.expert_reply.created_at}</Text>
-            </View>
-          )}
+            ))}
 
           {/* Replies Section Header */}
           {(!discussion.is_example || replies.length > 0) && (
@@ -241,7 +257,7 @@ export default function DiscussionDetail() {
                   </View>
                   <View>
                     <Text style={styles.replyAuthorName}>
-                      Parent of {reply.author_child_age_months}m old
+                      {replyAuthorLabel(reply.author_child_age_months)}
                     </Text>
                     <Text style={styles.replyTime}>{reply.created_at}</Text>
                   </View>
@@ -253,7 +269,7 @@ export default function DiscussionDetail() {
         </ScrollView>
 
         {/* Reply Composer. Nobody is waiting for an answer on an example. */}
-        {discussion.is_example ? (
+        {discussion.is_example && !child ? null : discussion.is_example ? (
           <View style={styles.composer}>
             <Pressable
               onPress={() => router.push("/community/ask")}
@@ -277,6 +293,7 @@ export default function DiscussionDetail() {
             <Pressable
               onPress={handleSendReply}
               disabled={!replyText.trim() || submitting}
+              accessibilityRole="button"
               style={[
                 styles.sendButton,
                 (!replyText.trim() || submitting) && styles.sendButtonDisabled,
@@ -513,22 +530,24 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.sage,
     marginBottom: spacing.lg,
   },
-  expertTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: spacing.xs,
-  },
   expertBadgeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    marginBottom: spacing.sm,
+  },
+  expertExplained: {
+    fontFamily: fonts.body,
+    fontSize: typeScale.bodySmall,
+    lineHeight: 20,
+    color: colors.textMuted,
+    marginBottom: spacing.sm,
   },
   expertBadgeText: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    color: colors.sage,
+    flexShrink: 1,
+    fontFamily: fonts.bodySemiBold,
+    fontSize: typeScale.caption,
+    color: colors.sageDark,
   },
   expertName: {
     fontFamily: fonts.bodyBold,

@@ -17,6 +17,7 @@ import { GuidedTourDialog } from "../../components/GuidedTourDialog";
 import { useAuth } from "../../lib/AuthProvider";
 import { computeAge, stageLabel } from "../../lib/childAge";
 import * as communityDb from "../../lib/db/community";
+import { reviewCount } from "../../lib/db/experts";
 import { COMMUNITY_TOPICS, CommunityTopic, Discussion, TOPIC_LABEL } from "../../lib/db/communityTypes";
 import { markFirstRunComplete, markHomeCoachComplete, rewindGuidedTourStep } from "../../lib/firstRun";
 import { colors, fonts, radius, spacing, type, typeScale } from "../../lib/theme";
@@ -27,7 +28,7 @@ export default function Community() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useLocalSearchParams<{ guidedTour?: string; next?: string; step?: string }>();
-  const { child } = useAuth();
+  const { child, session } = useAuth();
   const age = child ? computeAge(child.date_of_birth) : null;
   const ageMonths = age?.totalMonths ?? 12;
 
@@ -56,11 +57,25 @@ export default function Community() {
   // Default feed is stage-relevant (±3 months) — "Browse all stages" is an
   // explicit opt-in, never the starting view.
   const [browseAllStages, setBrowseAllStages] = useState(false);
+  // An expert has no child here, so no stage to narrow to.
+  const showAllStages = browseAllStages || !child;
   const [menuDiscussion, setMenuDiscussion] = useState<Discussion | null>(null);
   // Its own mode, not a topic — a save isn't scoped to a topic or a
   // stage, so it sits outside the topic-pill filtering below rather than
   // being shoehorned into `selectedTopic`.
   const [showSaved, setShowSaved] = useState(false);
+
+  // Null for everyone but an admin. Re-read on focus so the number drops
+  // after a review.
+  const [toReview, setToReview] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isFocused || !session) return;
+    let alive = true;
+    void reviewCount().then((n) => alive && setToReview(n));
+    return () => {
+      alive = false;
+    };
+  }, [isFocused, session]);
 
   const loadDiscussions = useCallback(async () => {
     setLoading(true);
@@ -71,7 +86,7 @@ export default function Community() {
         : await communityDb.getDiscussionsForAge(
             ageMonths,
             selectedTopic,
-            browseAllStages ? 1200 : 3
+            showAllStages ? 1200 : 3
           );
       setDiscussions(data);
     } catch {
@@ -84,7 +99,7 @@ export default function Community() {
     } finally {
       setLoading(false);
     }
-  }, [ageMonths, selectedTopic, browseAllStages, showSaved]);
+  }, [ageMonths, selectedTopic, showAllStages, showSaved]);
 
   useEffect(() => {
     void loadDiscussions();
@@ -182,6 +197,19 @@ export default function Community() {
               No loud feeds, no algorithmic hype. Just real parents navigating the same stage.
             </Text>
 
+            {toReview !== null && (
+              <Pressable
+                onPress={() => router.push("/community/experts")}
+                style={styles.adminRow}
+                accessibilityRole="button"
+              >
+                <Text style={styles.adminRowText}>Experts</Text>
+                <Text style={styles.adminRowMeta}>
+                  {toReview > 0 ? `${toReview} to review` : "Invite and manage"}
+                </Text>
+              </Pressable>
+            )}
+
             {/* Which slice of the feed you're looking at, as one quiet line
                 rather than a filled card. It's filter state, not a headline —
                 the previous banner spent 82px and three stacked lines saying
@@ -191,11 +219,11 @@ export default function Community() {
               <Text style={styles.stageLineText} numberOfLines={1}>
                 {showSaved
                   ? "Discussions you've saved"
-                  : browseAllStages
+                  : showAllStages
                     ? "All stages"
                     : ageContextText}
               </Text>
-              {!showSaved && (
+              {!showSaved && child && (
                 <>
                   <Text style={styles.stageLineDivider}>·</Text>
                   <Pressable
@@ -345,15 +373,17 @@ export default function Community() {
       />
 
       {/* Floating Ask Question Button */}
-      <Pressable
-        style={styles.fab}
-        onPress={() => router.push("/community/ask")}
-        accessibilityRole="button"
-        accessibilityLabel="Ask a Question"
-      >
-        <PlusIcon />
-        <Text style={styles.fabText}>Ask a Question</Text>
-      </Pressable>
+      {child && (
+        <Pressable
+          style={styles.fab}
+          onPress={() => router.push("/community/ask")}
+          accessibilityRole="button"
+          accessibilityLabel="Ask a Question"
+        >
+          <PlusIcon />
+          <Text style={styles.fabText}>Ask a Question</Text>
+        </Pressable>
+      )}
 
       {guidedTour && (
         <GuidedTourDialog
@@ -451,7 +481,7 @@ function DiscussionCard({
             </Text>
             {discussion.expert_reply.is_verified && (
               <View style={styles.verifiedPill}>
-                <Text style={styles.verifiedPillText}>Verified</Text>
+                <Text style={styles.verifiedPillText}>Registration checked</Text>
               </View>
             )}
           </View>
@@ -729,6 +759,28 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
     borderRadius: radius.pill,
   },
+  adminRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    marginTop: spacing.md,
+  },
+  adminRowText: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: typeScale.bodySmall,
+    color: colors.charcoal,
+  },
+  adminRowMeta: {
+    fontFamily: fonts.bodyMedium,
+    fontSize: typeScale.bodySmall,
+    color: colors.sageDark,
+  },
   examplePill: {
     backgroundColor: colors.softSandLighter,
     borderRadius: radius.pill,
@@ -741,6 +793,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bodySemiBold,
   },
   exampleNote: {
+    marginTop: spacing.sm,
     fontFamily: fonts.body,
     fontSize: typeScale.caption,
     color: colors.textMuted,
@@ -774,6 +827,7 @@ const styles = StyleSheet.create({
   },
   expertHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 5,
   },

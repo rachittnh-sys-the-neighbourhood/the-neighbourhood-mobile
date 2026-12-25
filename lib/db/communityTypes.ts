@@ -32,6 +32,8 @@ export type ExpertReply = {
   /** True only for a genuinely verified professional — never set for
    *  demo/placeholder experts. Absent or false shows no badge. */
   is_verified?: boolean;
+  /** When we last checked their registration. */
+  checked_at?: string;
 };
 
 export type Reply = {

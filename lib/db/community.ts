@@ -1,6 +1,8 @@
 import { isExample, isInventedReply, isRetiredSeed, withExamplesLast } from "../communityExamples";
 import { supabase, unwrap, unwrapMaybe } from "./client";
 import { CommunityTopic, Discussion, ExpertReply, Reply } from "./communityTypes";
+import { PROFESSION_LABEL } from "../expertRules";
+import { getBadges, type ExpertBadge } from "./experts";
 import { currentUserId, ensureSession } from "./session";
 
 /**
@@ -95,6 +97,45 @@ function toReply(row: ReplyRow, discussionId: string): Reply {
   };
 }
 
+type Badges = Map<string, ExpertBadge>;
+
+/** Badges come from who is approved right now, never from the reply itself.
+ *  The one exception is the sample answer on our own labelled examples. */
+function expertReplies(row: DiscussionRow, badges: Badges): ExpertReply[] {
+  const visible = (row.replies ?? [])
+    .filter((r) => !r.is_hidden)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (isExample(row.id)) return visible.filter((r) => r.is_expert).map(toExpertReply);
+  return visible.flatMap((r) => {
+    const badge = r.author_id ? badges.get(r.author_id) : undefined;
+    if (!badge) return [];
+    return {
+      id: r.id,
+      expert_name: badge.full_name,
+      credential: PROFESSION_LABEL[badge.profession] ?? "",
+      body: r.body,
+      created_at: timeAgo(r.created_at),
+      is_verified: true,
+      checked_at: badge.checked_at,
+    };
+  });
+}
+
+/** Everything that isn't shown as an expert answer. */
+function parentReplies(row: DiscussionRow, badges: Badges): ReplyRow[] {
+  return (row.replies ?? []).filter(
+    (r) =>
+      !r.is_hidden &&
+      !isInventedReply(r.id) &&
+      !(isExample(row.id) && r.is_expert) &&
+      !(r.author_id && badges.has(r.author_id))
+  );
+}
+
+function badgesFor(rows: DiscussionRow[]): Promise<Badges> {
+  return getBadges(rows.flatMap((row) => (row.replies ?? []).map((r) => r.author_id)));
+}
+
 function toExpertReply(row: ReplyRow): ExpertReply {
   return {
     id: row.id,
@@ -106,10 +147,7 @@ function toExpertReply(row: ReplyRow): ExpertReply {
   };
 }
 
-function toDiscussion(row: DiscussionRow): Discussion {
-  const visibleReplies = (row.replies ?? []).filter((r) => !r.is_hidden && !isInventedReply(r.id));
-  const expert = visibleReplies.find((r) => r.is_expert) ?? null;
-
+function toDiscussion(row: DiscussionRow, badges: Badges): Discussion {
   return {
     id: row.id,
     author_id: row.author_id,
@@ -121,8 +159,8 @@ function toDiscussion(row: DiscussionRow): Discussion {
     // Parent replies only. The expert answer is surfaced separately, and
     // counting it here would make every seeded thread claim one more
     // reply than the detail screen actually lists.
-    reply_count: visibleReplies.filter((r) => !r.is_expert).length,
-    expert_reply: expert ? toExpertReply(expert) : null,
+    reply_count: parentReplies(row, badges).length,
+    expert_reply: expertReplies(row, badges)[0] ?? null,
     created_at: timeAgo(row.created_at),
     age_relevance_min: row.age_relevance_min,
     age_relevance_max: row.age_relevance_max,
@@ -181,11 +219,12 @@ export async function getDiscussionsForAge(
     hiddenForCaller(),
   ]);
 
+  const badges = await badgesFor(rows);
   const threads = rows
     .filter((row) => !isRetiredSeed(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
-    .map(toDiscussion)
+    .map((row) => toDiscussion(row, badges))
     // Threads with an expert answer sit slightly higher, same as before.
     .sort((a, b) => (b.expert_reply ? 1 : 0) - (a.expert_reply ? 1 : 0));
 
@@ -214,6 +253,7 @@ export async function getSavedDiscussions(): Promise<Discussion[]> {
     hiddenForCaller(),
   ]);
 
+  const badges = await badgesFor(rows.flatMap((r) => r.discussion ?? []));
   return rows
     .map((r) => r.discussion)
     .filter((d): d is DiscussionRow & { is_hidden: boolean } => !!d && !d.is_hidden)
@@ -221,27 +261,26 @@ export async function getSavedDiscussions(): Promise<Discussion[]> {
     .filter((row) => !isRetiredSeed(row.id) && !isExample(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
-    .map(toDiscussion);
+    .map((row) => toDiscussion(row, badges));
 }
 
 export async function getDiscussionById(
   id: string
-): Promise<{ discussion: Discussion; replies: Reply[] } | null> {
+): Promise<{ discussion: Discussion; replies: Reply[]; experts: ExpertReply[] } | null> {
   const row = unwrapMaybe<DiscussionRow>(
     "community.getDiscussionById",
     await supabase.from("community_discussions").select(DISCUSSION_SELECT).eq("id", id).maybeSingle()
   );
   if (!row || isRetiredSeed(row.id)) return null;
 
-  // Parent replies, oldest first. The expert answer is rendered from
-  // discussion.expert_reply by the detail screen, so it is excluded here
-  // to avoid showing it twice.
-  const replies = (row.replies ?? [])
-    .filter((r) => !r.is_hidden && !r.is_expert && !isInventedReply(r.id))
+  // Parent replies, oldest first. Expert answers are returned separately so
+  // the detail screen doesn't show them twice.
+  const badges = await badgesFor([row]);
+  const replies = parentReplies(row, badges)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((r) => toReply(r, row.id));
 
-  return { discussion: toDiscussion(row), replies };
+  return { discussion: toDiscussion(row, badges), replies, experts: expertReplies(row, badges) };
 }
 
 export async function createDiscussion(input: {
@@ -272,7 +311,7 @@ export async function createDiscussion(input: {
       .single()
   );
 
-  return toDiscussion(created);
+  return toDiscussion(created, new Map());
 }
 
 export async function addReply(input: {
