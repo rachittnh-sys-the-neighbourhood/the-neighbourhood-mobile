@@ -1,3 +1,4 @@
+import { isExample, isInventedReply, isRetiredSeed, withExamplesLast } from "../communityExamples";
 import { supabase, unwrap, unwrapMaybe } from "./client";
 import { CommunityTopic, Discussion, ExpertReply, Reply } from "./communityTypes";
 import { currentUserId, ensureSession } from "./session";
@@ -106,7 +107,7 @@ function toExpertReply(row: ReplyRow): ExpertReply {
 }
 
 function toDiscussion(row: DiscussionRow): Discussion {
-  const visibleReplies = (row.replies ?? []).filter((r) => !r.is_hidden);
+  const visibleReplies = (row.replies ?? []).filter((r) => !r.is_hidden && !isInventedReply(r.id));
   const expert = visibleReplies.find((r) => r.is_expert) ?? null;
 
   return {
@@ -127,6 +128,7 @@ function toDiscussion(row: DiscussionRow): Discussion {
     age_relevance_max: row.age_relevance_max,
     saved: (row.saves ?? []).length > 0,
     is_resolved: row.is_resolved,
+    is_example: isExample(row.id),
   };
 }
 
@@ -179,12 +181,15 @@ export async function getDiscussionsForAge(
     hiddenForCaller(),
   ]);
 
-  return rows
+  const threads = rows
+    .filter((row) => !isRetiredSeed(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
     .map(toDiscussion)
     // Threads with an expert answer sit slightly higher, same as before.
     .sort((a, b) => (b.expert_reply ? 1 : 0) - (a.expert_reply ? 1 : 0));
+
+  return withExamplesLast(threads);
 }
 
 /**
@@ -212,6 +217,8 @@ export async function getSavedDiscussions(): Promise<Discussion[]> {
   return rows
     .map((r) => r.discussion)
     .filter((d): d is DiscussionRow & { is_hidden: boolean } => !!d && !d.is_hidden)
+    // Saves made back when starter threads looked like real ones.
+    .filter((row) => !isRetiredSeed(row.id) && !isExample(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
     .map(toDiscussion);
@@ -224,13 +231,13 @@ export async function getDiscussionById(
     "community.getDiscussionById",
     await supabase.from("community_discussions").select(DISCUSSION_SELECT).eq("id", id).maybeSingle()
   );
-  if (!row) return null;
+  if (!row || isRetiredSeed(row.id)) return null;
 
   // Parent replies, oldest first. The expert answer is rendered from
   // discussion.expert_reply by the detail screen, so it is excluded here
   // to avoid showing it twice.
   const replies = (row.replies ?? [])
-    .filter((r) => !r.is_hidden && !r.is_expert)
+    .filter((r) => !r.is_hidden && !r.is_expert && !isInventedReply(r.id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((r) => toReply(r, row.id));
 

@@ -405,16 +405,23 @@ function DiscussionCard({
               <Text style={styles.resolvedPillText}>Resolved</Text>
             </View>
           )}
+          {discussion.is_example && (
+            <View style={styles.examplePill}>
+              <Text style={styles.examplePillText}>Example</Text>
+            </View>
+          )}
         </View>
 
-        <View style={styles.cardHeaderActions}>
-          <Pressable onPress={onSave} hitSlop={10} accessibilityLabel="Save discussion">
-            <BookmarkIcon saved={!!discussion.saved} />
-          </Pressable>
-          <Pressable onPress={onMenu} hitSlop={10} accessibilityLabel="More options">
-            <MoreIcon />
-          </Pressable>
-        </View>
+        {!discussion.is_example && (
+          <View style={styles.cardHeaderActions}>
+            <Pressable onPress={onSave} hitSlop={10} accessibilityLabel="Save discussion">
+              <BookmarkIcon saved={!!discussion.saved} />
+            </Pressable>
+            <Pressable onPress={onMenu} hitSlop={10} accessibilityLabel="More options">
+              <MoreIcon />
+            </Pressable>
+          </View>
+        )}
       </View>
 
       <Text style={styles.cardTitle} numberOfLines={2}>
@@ -424,8 +431,17 @@ function DiscussionCard({
         {discussion.body}
       </Text>
 
+      {discussion.is_example && discussion.expert_reply && (
+        <View style={styles.expertPreview}>
+          <Text style={styles.expertName}>Sample response</Text>
+          <Text style={styles.expertSnippet} numberOfLines={2}>
+            {discussion.expert_reply.body}
+          </Text>
+        </View>
+      )}
+
       {/* Expert Preview Badge if available */}
-      {discussion.expert_reply && (
+      {!discussion.is_example && discussion.expert_reply && (
         <View style={styles.expertPreview}>
           <View style={styles.expertHeader}>
             <DoctorBadgeIcon />
@@ -445,22 +461,26 @@ function DiscussionCard({
         </View>
       )}
 
-      <View style={styles.cardFooter}>
-        <View style={styles.authorBadge}>
-          <View style={styles.authorCircle}>
-            <Text style={styles.authorInitial}>{discussion.author_initial}</Text>
+      {discussion.is_example ? (
+        <Text style={styles.exampleNote}>Written by The Neighbourhood to show how this works.</Text>
+      ) : (
+        <View style={styles.cardFooter}>
+          <View style={styles.authorBadge}>
+            <View style={styles.authorCircle}>
+              <Text style={styles.authorInitial}>{discussion.author_initial}</Text>
+            </View>
+            {/* Just the timestamp — the poster's child age is already the
+                "8m stage" tag in this card's header, and saying it twice on
+                one card was the densest thing on the screen. */}
+            <Text style={styles.authorMeta}>{discussion.created_at}</Text>
           </View>
-          {/* Just the timestamp — the poster's child age is already the
-              "8m stage" tag in this card's header, and saying it twice on
-              one card was the densest thing on the screen. */}
-          <Text style={styles.authorMeta}>{discussion.created_at}</Text>
-        </View>
 
-        <View style={styles.replyCountBadge}>
-          <MessageIcon />
-          <Text style={styles.replyCountText}>{discussion.reply_count} replies</Text>
+          <View style={styles.replyCountBadge}>
+            <MessageIcon />
+            <Text style={styles.replyCountText}>{discussion.reply_count} replies</Text>
+          </View>
         </View>
-      </View>
+      )}
     </Pressable>
   );
 }
@@ -708,6 +728,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.pill,
+  },
+  examplePill: {
+    backgroundColor: colors.softSandLighter,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  examplePillText: {
+    fontSize: typeScale.caption,
+    color: colors.charcoal,
+    fontFamily: fonts.bodySemiBold,
+  },
+  exampleNote: {
+    fontFamily: fonts.body,
+    fontSize: typeScale.caption,
+    color: colors.textMuted,
   },
   resolvedPillText: {
     ...type.eyebrow,

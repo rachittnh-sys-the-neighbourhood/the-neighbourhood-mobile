@@ -66,4 +66,7 @@ export type Discussion = {
   /** Set by the discussion's own author once their question is answered.
    *  Anyone can read it; only the author can change it. */
   is_resolved: boolean;
+  /** Written by us to show how Community works. Always labelled, never
+   *  shown with a name or credential. See lib/communityExamples.ts. */
+  is_example: boolean;
 };
