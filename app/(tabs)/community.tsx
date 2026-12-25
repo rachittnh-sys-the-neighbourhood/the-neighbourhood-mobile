@@ -59,6 +59,8 @@ export default function Community() {
   const [browseAllStages, setBrowseAllStages] = useState(false);
   // An expert has no child here, so no stage to narrow to.
   const showAllStages = browseAllStages || !child;
+  const [deleting, setDeleting] = useState<Discussion | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [menuDiscussion, setMenuDiscussion] = useState<Discussion | null>(null);
   // Its own mode, not a topic — a save isn't scoped to a topic or a
   // stage, so it sits outside the topic-pill filtering below rather than
@@ -106,6 +108,7 @@ export default function Community() {
   }, [loadDiscussions]);
 
   const filteredDiscussions = discussions.filter((item) => {
+    if (communityDb.isDeletedDiscussion(item.id)) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -134,8 +137,28 @@ export default function Community() {
   // shown as something that would quietly do nothing.
   const blockableAuthorId = menuDiscussion?.author_id ?? null;
 
+  const deleteQuestion = async (discussion: Discussion) => {
+    try {
+      await communityDb.deleteDiscussion(discussion.id);
+      setDiscussions((prev) => prev.filter((d) => d.id !== discussion.id));
+    } catch {
+      setDeleteFailed(true);
+      setDeleting(discussion);
+    }
+  };
+
+  const isOwnQuestion = !!menuDiscussion?.author_id && menuDiscussion.author_id === session?.user?.id;
+
   const menuOptions = menuDiscussion
-    ? [
+    ? isOwnQuestion
+      ? [
+          {
+            label: "Delete my question",
+            destructive: true,
+            onPress: () => setDeleting(menuDiscussion),
+          },
+        ]
+      : [
         {
           label: "Report",
           onPress: async () => {
@@ -404,10 +427,24 @@ export default function Community() {
       )}
 
       <ActionSheetDialog
-        visible={!!menuDiscussion}
-        title={menuDiscussion?.title}
-        options={menuOptions}
-        onDismiss={() => setMenuDiscussion(null)}
+        visible={!!menuDiscussion || !!deleting}
+        title={
+          deleting
+            ? deleteFailed
+              ? "That didn't delete. Check your connection and try again."
+              : "Delete this question and all its replies? This can't be undone."
+            : menuDiscussion?.title
+        }
+        options={
+          deleting
+            ? [{ label: "Delete", destructive: true, onPress: () => void deleteQuestion(deleting) }]
+            : menuOptions
+        }
+        onDismiss={() => {
+          setMenuDiscussion(null);
+          setDeleting(null);
+          setDeleteFailed(false);
+        }}
       />
     </View>
   );

@@ -24,6 +24,8 @@ export const TOPIC_LABEL: Record<CommunityTopic, string> = {
 
 export type ExpertReply = {
   id: string;
+  /** For "is this mine". Never shown. */
+  author_id: string | null;
   expert_name: string;
   credential: string; // e.g. "Pediatrician", "Child Psychologist", "Nutritionist", "Occupational Therapist"
   avatar_color?: string;
@@ -39,6 +41,8 @@ export type ExpertReply = {
 export type Reply = {
   id: string;
   discussion_id: string;
+  /** For "is this mine". Never shown. */
+  author_id: string | null;
   author_initial: string;
   author_child_age_months: number;
   body: string;
