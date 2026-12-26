@@ -2,6 +2,7 @@ import { isExample, isInventedReply, isRetiredSeed, withExamplesLast } from "../
 import { supabase, unwrap, unwrapMaybe } from "./client";
 import { CommunityTopic, Discussion, ExpertReply, Reply } from "./communityTypes";
 import { PROFESSION_LABEL } from "../expertRules";
+import type { ReportReason } from "../reportRules";
 import { getBadges, type ExpertBadge } from "./experts";
 import { currentUserId, ensureSession } from "./session";
 
@@ -173,20 +174,35 @@ function toDiscussion(row: DiscussionRow, badges: Badges): Discussion {
   };
 }
 
-/** Authors this parent has blocked, and discussions they have reported.
- *  Both come back empty for a signed-out caller rather than throwing. */
-async function hiddenForCaller(): Promise<{ authors: Set<string>; discussions: Set<string> }> {
+type Hidden = { authors: Set<string>; discussions: Set<string>; replies: Set<string> };
+
+/** Authors this parent has blocked, and questions and replies they have
+ *  reported. All empty for a signed-out caller rather than throwing. */
+async function hiddenForCaller(): Promise<Hidden> {
   const userId = await currentUserId();
-  if (!userId) return { authors: new Set(), discussions: new Set() };
+  if (!userId) return { authors: new Set(), discussions: new Set(), replies: new Set() };
 
   const [blocks, reports] = await Promise.all([
     supabase.from("community_blocks").select("blocked_author_id").eq("user_id", userId),
-    supabase.from("community_reports").select("discussion_id").eq("reporter_id", userId),
+    supabase.from("community_reports").select("discussion_id, reply_id").eq("reporter_id", userId),
   ]);
+  const reported = (reports.data ?? []) as { discussion_id: string; reply_id: string | null }[];
 
   return {
     authors: new Set((blocks.data ?? []).map((b: { blocked_author_id: string }) => b.blocked_author_id)),
-    discussions: new Set((reports.data ?? []).map((r: { discussion_id: string }) => r.discussion_id)),
+    discussions: new Set(reported.filter((r) => !r.reply_id).map((r) => r.discussion_id)),
+    replies: new Set(reported.flatMap((r) => r.reply_id ?? [])),
+  };
+}
+
+/** The thread without replies this parent has reported or whose author they
+ *  have blocked. */
+function withoutHiddenReplies<T extends DiscussionRow>(row: T, hidden: Hidden): T {
+  return {
+    ...row,
+    replies: (row.replies ?? []).filter(
+      (r) => !hidden.replies.has(r.id) && !(r.author_id && hidden.authors.has(r.author_id))
+    ),
   };
 }
 
@@ -227,7 +243,7 @@ export async function getDiscussionsForAge(
     .filter((row) => !isRetiredSeed(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
-    .map((row) => toDiscussion(row, badges))
+    .map((row) => toDiscussion(withoutHiddenReplies(row, hidden), badges))
     // Threads with an expert answer sit slightly higher, same as before.
     .sort((a, b) => (b.expert_reply ? 1 : 0) - (a.expert_reply ? 1 : 0));
 
@@ -264,17 +280,19 @@ export async function getSavedDiscussions(): Promise<Discussion[]> {
     .filter((row) => !isRetiredSeed(row.id) && !isExample(row.id))
     .filter((row) => !hidden.discussions.has(row.id))
     .filter((row) => !(row.author_id && hidden.authors.has(row.author_id)))
-    .map((row) => toDiscussion(row, badges));
+    .map((row) => toDiscussion(withoutHiddenReplies(row, hidden), badges));
 }
 
 export async function getDiscussionById(
   id: string
 ): Promise<{ discussion: Discussion; replies: Reply[]; experts: ExpertReply[] } | null> {
-  const row = unwrapMaybe<DiscussionRow>(
-    "community.getDiscussionById",
-    await supabase.from("community_discussions").select(DISCUSSION_SELECT).eq("id", id).maybeSingle()
-  );
-  if (!row || isRetiredSeed(row.id)) return null;
+  const [found, hidden] = await Promise.all([
+    supabase.from("community_discussions").select(DISCUSSION_SELECT).eq("id", id).maybeSingle(),
+    hiddenForCaller(),
+  ]);
+  const full = unwrapMaybe<DiscussionRow>("community.getDiscussionById", found);
+  if (!full || isRetiredSeed(full.id)) return null;
+  const row = withoutHiddenReplies(full, hidden);
 
   // Parent replies, oldest first. Expert answers are returned separately so
   // the detail screen doesn't show them twice.
@@ -384,10 +402,10 @@ export async function setDiscussionResolved(discussionId: string, resolved: bool
   if (error) throw error;
 }
 
-// Feeds stay mounted behind the thread that was just deleted, so they check
-// this rather than showing a question that is already gone.
-const deletedDiscussions = new Set<string>();
-export const isDeletedDiscussion = (id: string) => deletedDiscussions.has(id);
+// Feeds stay mounted behind the thread that was just deleted or reported, so
+// they check this rather than showing a question that is already gone.
+const goneDiscussions = new Set<string>();
+export const isGoneDiscussion = (id: string) => goneDiscussions.has(id);
 
 /**
  * Deletes the caller's own question, along with its replies. Row security
@@ -402,7 +420,7 @@ export async function deleteDiscussion(id: string): Promise<void> {
     .select("id");
   if (error) throw error;
   if (!data?.length) throw new Error("community.deleteDiscussion: nothing deleted");
-  deletedDiscussions.add(id);
+  goneDiscussions.add(id);
 }
 
 /** Deletes one of the caller's own replies. */
@@ -416,16 +434,22 @@ export async function deleteReply(id: string): Promise<void> {
   if (!data?.length) throw new Error("community.deleteReply: nothing deleted");
 }
 
+export type ReportTarget = { discussionId: string; replyId?: string };
+
 /**
- * Files a report. The post stays in the table so there is an audit trail
- * for moderation, but drops out of this parent's feed permanently rather
- * than only until the next refresh.
+ * Reports a question, or one reply in it, for an admin to review. It drops
+ * out of this parent's own view for good, whatever the admin decides. Throws
+ * if it didn't arrive, so nobody is thanked for a report that was lost.
  */
-export async function reportDiscussion(discussionId: string, reason?: string): Promise<void> {
-  const userId = await ensureSession();
-  await supabase
-    .from("community_reports")
-    .insert({ reporter_id: userId, discussion_id: discussionId, reason: reason ?? null });
+export async function reportPost(target: ReportTarget, reason: ReportReason): Promise<void> {
+  await ensureSession();
+  const { error } = await supabase.rpc("report_community_post", {
+    p_discussion_id: target.discussionId,
+    p_reply_id: target.replyId ?? null,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  if (!target.replyId) goneDiscussions.add(target.discussionId);
 }
 
 /**

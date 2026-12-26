@@ -13,11 +13,13 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { ActionSheetDialog } from "../../components/ActionSheetDialog";
 import { BuildingBanner } from "../../components/BuildingBanner";
+import { ReportDialog } from "../../components/ReportDialog";
 import { GuidedTourDialog } from "../../components/GuidedTourDialog";
 import { useAuth } from "../../lib/AuthProvider";
 import { computeAge, stageLabel } from "../../lib/childAge";
 import * as communityDb from "../../lib/db/community";
 import { reviewCount } from "../../lib/db/experts";
+import { reportCount } from "../../lib/db/reports";
 import { COMMUNITY_TOPICS, CommunityTopic, Discussion, TOPIC_LABEL } from "../../lib/db/communityTypes";
 import { markFirstRunComplete, markHomeCoachComplete, rewindGuidedTourStep } from "../../lib/firstRun";
 import { colors, fonts, radius, spacing, type, typeScale } from "../../lib/theme";
@@ -61,6 +63,7 @@ export default function Community() {
   const showAllStages = browseAllStages || !child;
   const [deleting, setDeleting] = useState<Discussion | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  const [reporting, setReporting] = useState<communityDb.ReportTarget | null>(null);
   const [menuDiscussion, setMenuDiscussion] = useState<Discussion | null>(null);
   // Its own mode, not a topic — a save isn't scoped to a topic or a
   // stage, so it sits outside the topic-pill filtering below rather than
@@ -70,10 +73,17 @@ export default function Community() {
   // Null for everyone but an admin. Re-read on focus so the number drops
   // after a review.
   const [toReview, setToReview] = useState<number | null>(null);
+  const [reported, setReported] = useState<number | null>(null);
   useEffect(() => {
     if (!isFocused || !session) return;
     let alive = true;
-    void reviewCount().then((n) => alive && setToReview(n));
+    void (async () => {
+      const experts = await reviewCount();
+      const posts = experts === null ? null : await reportCount();
+      if (!alive) return;
+      setToReview(experts);
+      setReported(posts);
+    })();
     return () => {
       alive = false;
     };
@@ -108,7 +118,7 @@ export default function Community() {
   }, [loadDiscussions]);
 
   const filteredDiscussions = discussions.filter((item) => {
-    if (communityDb.isDeletedDiscussion(item.id)) return false;
+    if (communityDb.isGoneDiscussion(item.id)) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -161,10 +171,7 @@ export default function Community() {
       : [
         {
           label: "Report",
-          onPress: async () => {
-            await communityDb.reportDiscussion(menuDiscussion.id);
-            setDiscussions((prev) => prev.filter((d) => d.id !== menuDiscussion.id));
-          },
+          onPress: () => setReporting({ discussionId: menuDiscussion.id }),
         },
         ...(blockableAuthorId
           ? [
@@ -179,14 +186,6 @@ export default function Community() {
               },
             ]
           : []),
-        {
-          label: "Escalate: needs urgent attention",
-          destructive: true,
-          onPress: async () => {
-            await communityDb.reportDiscussion(menuDiscussion.id, "escalated");
-            setDiscussions((prev) => prev.filter((d) => d.id !== menuDiscussion.id));
-          },
-        },
       ]
     : [];
 
@@ -220,6 +219,18 @@ export default function Community() {
               No loud feeds, no algorithmic hype. Just real parents navigating the same stage.
             </Text>
 
+            {reported !== null && (
+              <Pressable
+                onPress={() => router.push("/community/reports")}
+                style={styles.adminRow}
+                accessibilityRole="button"
+              >
+                <Text style={styles.adminRowText}>Reported posts</Text>
+                <Text style={styles.adminRowMeta}>
+                  {reported > 0 ? `${reported} to review` : "None waiting"}
+                </Text>
+              </Pressable>
+            )}
             {toReview !== null && (
               <Pressable
                 onPress={() => router.push("/community/experts")}
@@ -445,6 +456,13 @@ export default function Community() {
           setDeleting(null);
           setDeleteFailed(false);
         }}
+      />
+      <ReportDialog
+        target={reporting}
+        onClose={() => setReporting(null)}
+        onReported={({ discussionId }) =>
+          setDiscussions((prev) => prev.filter((d) => d.id !== discussionId))
+        }
       />
     </View>
   );
