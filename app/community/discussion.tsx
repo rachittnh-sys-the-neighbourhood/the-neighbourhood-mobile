@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { ActionSheetDialog } from "../../components/ActionSheetDialog";
+import { ReportDialog } from "../../components/ReportDialog";
 import { useAuth } from "../../lib/AuthProvider";
 import { computeAge } from "../../lib/childAge";
 import { EXAMPLE_NOTE } from "../../lib/communityExamples";
@@ -37,6 +38,7 @@ export default function DiscussionDetail() {
   const [experts, setExperts] = useState<ExpertReply[]>([]);
   const [explained, setExplained] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ kind: "question" | "reply"; id: string } | null>(null);
+  const [reporting, setReporting] = useState<communityDb.ReportTarget | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState("");
@@ -121,6 +123,26 @@ export default function DiscussionDetail() {
       <Text style={styles.deleteLinkText}>Delete</Text>
     </Pressable>
   );
+
+  const reportLink = (target: communityDb.ReportTarget) => (
+    <Pressable
+      onPress={() => setReporting(target)}
+      hitSlop={10}
+      style={styles.deleteLink}
+      accessibilityRole="button"
+      accessibilityLabel={target.replyId ? "Report this reply" : "Report this question"}
+    >
+      <Text style={[styles.deleteLinkText, styles.reportLinkText]}>Report</Text>
+    </Pressable>
+  );
+
+  /** Your own words can be deleted, anyone else's reported. */
+  const replyLink = (reply: { id: string; author_id: string | null }) =>
+    !viewerId || !discussion || discussion.is_example
+      ? null
+      : reply.author_id === viewerId
+        ? deleteLink("reply", reply.id)
+        : reportLink({ discussionId: discussion.id, replyId: reply.id });
 
   const handleToggleResolved = async () => {
     if (!discussion) return;
@@ -233,6 +255,11 @@ export default function DiscussionDetail() {
             </View>
           )}
 
+          {viewerId &&
+            !discussion.is_example &&
+            discussion.author_id !== viewerId &&
+            reportLink({ discussionId: discussion.id })}
+
           <View style={styles.divider} />
 
           {discussion.is_example && discussion.expert_reply && (
@@ -270,7 +297,7 @@ export default function DiscussionDetail() {
                 )}
                 <Text style={styles.expertBody}>{expert.body}</Text>
                 <Text style={styles.expertTime}>{expert.created_at}</Text>
-                {viewerId && expert.author_id === viewerId && deleteLink("reply", expert.id)}
+                {replyLink(expert)}
               </View>
             ))}
 
@@ -300,7 +327,7 @@ export default function DiscussionDetail() {
                   </View>
                 </View>
                 <Text style={styles.replyBody}>{reply.body}</Text>
-                {viewerId && reply.author_id === viewerId && deleteLink("reply", reply.id)}
+                {replyLink(reply)}
               </View>
             ))
           )}
@@ -366,6 +393,15 @@ export default function DiscussionDetail() {
           setDeleteFailed(false);
         }}
       />
+      <ReportDialog
+        target={reporting}
+        onClose={() => setReporting(null)}
+        onReported={({ replyId }) => {
+          if (!replyId) return leave();
+          setReplies((prev) => prev.filter((r) => r.id !== replyId));
+          setExperts((prev) => prev.filter((r) => r.id !== replyId));
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -414,6 +450,7 @@ const styles = StyleSheet.create({
     fontSize: typeScale.bodySmall,
     color: colors.error,
   },
+  reportLinkText: { color: colors.textMuted },
   exampleBanner: {
     backgroundColor: colors.softSandLighter,
     borderRadius: radius.md,

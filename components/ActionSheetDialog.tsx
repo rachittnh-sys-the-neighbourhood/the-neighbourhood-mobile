@@ -18,11 +18,15 @@ export type ActionSheetOption = {
 export function ActionSheetDialog({
   visible,
   title,
+  titleLines = 2,
+  cancelLabel = "Cancel",
   options,
   onDismiss,
 }: {
   visible: boolean;
   title?: string;
+  titleLines?: number;
+  cancelLabel?: string;
   options: ActionSheetOption[];
   onDismiss: () => void;
 }) {
@@ -31,7 +35,7 @@ export function ActionSheetDialog({
       <Pressable style={styles.veil} onPress={onDismiss}>
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
           {title && (
-            <Text style={styles.title} numberOfLines={2}>
+            <Text style={styles.title} numberOfLines={titleLines}>
               {title}
             </Text>
           )}
@@ -61,7 +65,7 @@ export function ActionSheetDialog({
             style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
             accessibilityRole="button"
           >
-            <Text style={styles.cancelButtonText}>Cancel</Text>
+            <Text style={styles.cancelButtonText}>{cancelLabel}</Text>
           </Pressable>
         </Pressable>
       </Pressable>
