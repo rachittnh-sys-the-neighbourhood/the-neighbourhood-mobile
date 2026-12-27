@@ -9,10 +9,8 @@ import { GhostButton } from "../components/ui";
 import { useAuth } from "../lib/AuthProvider";
 import { ACCOUNT_SAVING_READY } from "../lib/authMode";
 import { computeAge } from "../lib/childAge";
+import { PRIVACY_URL, TERMS_URL } from "../lib/legalLinks";
 import { colors, fonts, radius, spacing, typeScale } from "../lib/theme";
-
-const PRIVACY_URL = "https://www.theneighbourhood.co.in/privacy";
-const TERMS_URL = "https://www.theneighbourhood.co.in/terms";
 
 /**
  * Family + account settings. Reached from the avatar in the top-right of
