@@ -17,6 +17,7 @@ import Svg, { Path, Rect } from "react-native-svg";
 import { LogoMark } from "../components/Logo";
 import { useAuth } from "../lib/AuthProvider";
 import { EMAIL_OTP_READY } from "../lib/authMode";
+import { PRIVACY_URL, TERMS_URL } from "../lib/legalLinks";
 import * as session from "../lib/db/session";
 import { useOnboarding } from "../lib/OnboardingProvider";
 import { isStandalonePWA } from "../lib/platform";
@@ -299,18 +300,16 @@ export default function Welcome() {
           By continuing you agree to our{"\n"}
           <Text
             style={styles.legalLink}
-            onPress={() =>
-              Linking.openURL("https://www.theneighbourhood.co.in/terms")
-            }
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(TERMS_URL)}
           >
             Terms of Service
           </Text>
           {"  ·  "}
           <Text
             style={styles.legalLink}
-            onPress={() =>
-              Linking.openURL("https://www.theneighbourhood.co.in/privacy")
-            }
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(PRIVACY_URL)}
           >
             Privacy Policy
           </Text>
