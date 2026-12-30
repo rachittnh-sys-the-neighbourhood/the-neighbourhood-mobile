@@ -25,6 +25,7 @@
 // this needs revisiting again.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { redact } from "./redact.ts";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL = "openai/gpt-oss-120b";
@@ -68,11 +69,10 @@ type RequestBody = {
  */
 function systemPrompt(
   mode: AskMode,
-  childName: string | null,
   ageLabel: string | null,
   extraContext?: RequestBody["context"]
 ) {
-  const who = childName ? `The parent's child is ${childName}${ageLabel ? `, ${ageLabel}` : ""}.` : "";
+  const who = ageLabel ? `The parent's child is ${ageLabel}.` : "";
   const subject =
     mode === "parent"
       ? "postpartum recovery, feeding, sleep, and the parent's own physical and mental health"
@@ -128,32 +128,43 @@ Deno.serve(async (req) => {
 
     const mode: AskMode = body.mode === "parent" || body.mode === "child" ? body.mode : "family";
 
-    // RLS-scoped: this only returns a row if the child belongs to the
-    // caller. No separate ownership check needed, same as every other
-    // child-scoped read in this app.
-    let childName: string | null = null;
-    let ageLabel: string | null = null;
-    if (body.childId) {
-      const { data: child } = await supabase
-        .from("children")
-        .select("name, date_of_birth")
-        .eq("id", body.childId)
-        .maybeSingle();
-      if (child) {
-        childName = child.name;
-        const months = monthsSince(child.date_of_birth);
-        ageLabel = months < 24 ? `${months} months old` : `${Math.floor(months / 12)} years old`;
-      }
+    // RLS-scoped: these only return the caller's own rows. Names are read
+    // solely to take them out of what we send; only the age is passed on.
+    const [kids, parent] = await Promise.all([
+      supabase.from("children").select("id, name, date_of_birth"),
+      supabase.from("profiles").select("parent_name, partner_name").maybeSingle(),
+    ]);
+    // Without the names there is nothing to check against, so don't send.
+    if (kids.error || parent.error) {
+      console.error("could not load names to remove", kids.error ?? parent.error);
+      return json({ error: "Something went wrong. Please try again." }, 500);
     }
+    const names = {
+      children: (kids.data ?? []).map((k) => k.name ?? ""),
+      parent: parent.data?.parent_name,
+      partner: parent.data?.partner_name,
+    };
+    const clean = (text: string) => redact(String(text ?? ""), names);
+
+    let ageLabel: string | null = null;
+    const child = (kids.data ?? []).find((k) => k.id === body.childId);
+    if (child) {
+      const months = monthsSince(child.date_of_birth);
+      ageLabel = months < 24 ? `${months} months old` : `${Math.floor(months / 12)} years old`;
+    }
+
+    const context = Object.fromEntries(
+      Object.entries(body.context ?? {}).map(([k, v]) => [k, typeof v === "string" ? clean(v) : v])
+    );
 
     const history = (body.history ?? []).slice(-12); // recent turns only — keeps latency and cost down
     const groqMessages = [
-      { role: "system", content: systemPrompt(mode, childName, ageLabel, body.context) },
+      { role: "system", content: systemPrompt(mode, ageLabel, context) },
       ...history.map((m) => ({
         role: m.role === "parent" ? "user" : "assistant",
-        content: m.text,
+        content: clean(m.text),
       })),
-      { role: "user", content: message },
+      { role: "user", content: clean(message) },
     ];
 
     const groqRes = await fetch(GROQ_URL, {
